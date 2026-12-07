@@ -1886,7 +1886,8 @@ ShellRoot {
                         iconSource: batteryMeterSource
                         label: root.batteryPercent + "%" + (root.batteryCharging ? " ⚡︎" : "")
                         tint: root.batteryTint
-                        clickArea.enabled: false
+                        clickArea.acceptedButtons: Qt.NoButton
+                        clickArea.cursorShape: Qt.ArrowCursor
                         Accessible.name: "Battery " + root.batteryPercent + "%"
                             + (root.batteryCharging ? ", charging" : root.batteryFull ? ", fully charged" : "")
 
