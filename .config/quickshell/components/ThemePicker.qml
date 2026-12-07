@@ -68,6 +68,7 @@ Item {
 
     FileView {
         id: listFile
+        property string lastManifest: ""
         path: window.cacheDir + "/scheme-list.json"
         watchChanges: true
         blockLoading: true
@@ -77,7 +78,7 @@ Item {
 
     function parseManifest() {
         var raw = String(listFile.text() || "")
-        if (raw.trim().length === 0) return
+        if (raw === listFile.lastManifest || raw.trim().length === 0) return
         var out = []
         try {
             var data = JSON.parse(raw)
@@ -96,7 +97,9 @@ Item {
             }
         } catch (e) {
             console.log("[theme] manifest parse error:", e, "len=" + raw.length)
+            return
         }
+        listFile.lastManifest = raw
         schemeModel = out
         applyFilters()
         isLoaded = true
@@ -108,9 +111,7 @@ Item {
         id: generator
         running: false
         command: ["python3", window.scriptDir + "/scheme_list.py", window.cacheDir]
-        stdout: StdioCollector { onStreamFinished: Qt.callLater(() => listFile.reload()) }
-        stderr: StdioCollector {}
-        onExited: Qt.callLater(() => listFile.reload())
+        onExited: code => { if (code === 0) listFile.reload() }
     }
 
     function triggerGenerator() {

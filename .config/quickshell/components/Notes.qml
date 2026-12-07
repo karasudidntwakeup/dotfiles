@@ -389,10 +389,11 @@ Item {
 
             // Composer
             Rectangle {
+                id: composer
                 width: parent.width
                 height: composerCol.implicitHeight + 20
                 radius: 10
-                color: rootRef.withAlpha(notes.stickyBg(notes.composerColor), 0.16)
+                color: rootRef.mixColor(notes.cardColor, notes.stickyBg(notes.composerColor), 0.16)
                 border.width: 1
                 border.color: bodyArea.activeFocus
                     ? rootRef.withAlpha(notes.stickyBg(notes.composerColor), 0.8)
@@ -437,13 +438,13 @@ Item {
                         id: bodyArea
                         width: parent.width
                         height: 56
-                        color: notes.fg
+                        color: rootRef.readableColor(notes.fg, composer.color)
                         font.family: notes.uiFont
                         font.pixelSize: notes.fontSize
                         wrapMode: Text.Wrap
                         selectByMouse: true
                         placeholderText: "Write it down…  (Ctrl+Enter to pin it to the board)"
-                        placeholderTextColor: rootRef.withAlpha(notes.fg, 0.45)
+                        placeholderTextColor: rootRef.mutedInk(composer.color)
                         background: Item {}
                         Keys.onEscapePressed: event => {
                             if (notes.editingId.length > 0) notes.cancelEdit()

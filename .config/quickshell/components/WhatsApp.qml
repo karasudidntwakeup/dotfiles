@@ -62,7 +62,7 @@ Item {
     property var drafts: ({})
     property string _sendFileErr: ""
     property string _sendTextErr: ""
-    property string _msgSig: ""
+    property string lastMessagesJson: ""
     property bool atEnd: true
     // Set for explicit jumps (open chat / send); background polls never move the view.
     // Only your own scrolling disarms it — fresh loads landing late still jump.
@@ -207,14 +207,10 @@ Item {
         wa.chatsLoading = false
         if (!obj || !Array.isArray(obj.chats)) { wa.chatsFailed = true; return }
         wa.chatsFailed = false
-        // Skip rebuild when identical (poll churn -> scroll jumps otherwise).
-        var sig = obj.chats.length + "|" + obj.chats.slice(0, 12).map(c => (c.jid || "") + ":" + (c.unread_count || 0)).join(",")
-        if (sig === wa._chatsSig) return
-        wa._chatsSig = sig
         wa.rawChats = obj.chats
         wa.applyChatFilter(searchField.text)
     }
-    property string _chatsSig: ""
+    property string lastChatsJson: ""
 
     function tabKind() { return wa.activeTab === "groups" ? "group" : wa.activeTab === "channels" ? "newsletter" : "dm" }
 
@@ -254,7 +250,7 @@ Item {
         wa.msgsFailed = false
         wa.atEnd = true
         wa.jumpEnd = true
-        wa._msgSig = ""
+        wa.lastMessagesJson = ""
         wa._progScroll = true
         messageModel.clear()
         wa._progScroll = false
@@ -268,7 +264,7 @@ Item {
         audioPlayer.running = false
         wa.currentChat = null
         wa.currentJid = ""
-        wa._msgSig = ""
+        wa.lastMessagesJson = ""
         messageModel.clear()
         messagesFile.path = ""
     }
@@ -280,13 +276,6 @@ Item {
         if (!wa.inChat || !obj || String(obj.jid || "") !== wa.currentJid) return
         if (!Array.isArray(obj.messages)) { if (!wa.msgsLoading) wa.msgsFailed = true; return }
         wa.msgsFailed = false
-        // Skip rebuild when nothing changed (ids, media, text lengths):
-        // idle polls then can't disturb the view at all.
-        var sig = obj.messages.length + "|" + obj.messages.map(m =>
-            (m.MsgID || "") + ":" + (m.src || "") + ":"
-            + String(m.DisplayText || m.Text || m.MediaCaption || "").length).join(",")
-        if (sig === wa._msgSig) return
-        wa._msgSig = sig
         var savedY = msgList.contentY - msgList.originY
         var wantEnd = wa.jumpEnd
         var jid = wa.currentJid
@@ -376,7 +365,12 @@ Item {
         blockLoading: true
         onFileChanged: chatsFile.reload()
         onLoaded: {
-            try { wa.onChatsData(JSON.parse(String(chatsFile.text()))) }
+            const raw = chatsFile.text()
+            if (raw === wa.lastChatsJson && !wa.chatsFailed) return
+            try {
+                wa.onChatsData(JSON.parse(raw))
+                if (!wa.chatsFailed) wa.lastChatsJson = raw
+            }
             catch (e) { wa.chatsLoading = false; wa.chatsFailed = true }
         }
         onLoadFailed: { wa.chatsLoading = false; wa.chatsFailed = true }
@@ -389,7 +383,14 @@ Item {
         onFileChanged: messagesFile.reload()
         onLoaded: {
             if (!wa.inChat) return
-            try { wa.onMessagesData(JSON.parse(String(messagesFile.text()))) }
+            const raw = messagesFile.text()
+            if (raw === wa.lastMessagesJson && !wa.msgsFailed) return
+            try {
+                const data = JSON.parse(raw)
+                if (data.jid !== wa.currentJid) return
+                wa.onMessagesData(data)
+                if (Array.isArray(data.messages)) wa.lastMessagesJson = raw
+            }
             catch (e) { if (!wa.msgsLoading) wa.msgsFailed = true }
         }
         onLoadFailed: { if (wa.inChat && !wa.msgsLoading) wa.msgsFailed = true }

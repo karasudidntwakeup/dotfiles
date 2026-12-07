@@ -164,15 +164,6 @@ Item {
         return rows
     }
 
-    // Refresh the drive list every time the center opens.
-    Connections {
-        target: center.svc
-        enabled: center.svc !== null
-        function onCenterOpenChanged() {
-            if (center.svc && center.svc.centerOpen && center.rootRef)
-                center.rootRef.refreshStorage()
-        }
-    }
     property real animProgress: (svc && svc.centerOpen && ready) ? 1.0 : 0.0
     Behavior on animProgress {
         Anim { type: Anim.Bouncy }
@@ -365,7 +356,15 @@ Item {
                                 readonly property real thickness: 2
                                 property real phase: 0
                                 property bool playing: rootRef && rootRef.mediaStatus === "Playing"
-                                property bool hovered: seekArea.containsMouse || seekArea.dragging
+                                property bool hovered: seekArea.containsMouse || seekArea.pressed
+                                readonly property real progress: seekArea.pressed && rootRef && rootRef.mediaLenMs > 0
+                                    ? Math.max(0, Math.min(1, seekArea.mouseX / Math.max(1, width)))
+                                    : mediaCard.progress
+                                property color ink: mediaCard.mediaAccent
+                                property color trackInk: center.fg
+                                onInkChanged: requestPaint()
+                                onTrackInkChanged: requestPaint()
+                                onProgressChanged: requestPaint()
 
                                 onPlayingChanged: waveCanvas.requestPaint()
                                 onHoveredChanged: waveCanvas.requestPaint()
@@ -387,7 +386,7 @@ Item {
                                     ctx.clearRect(0, 0, w, h)
                                     if (w <= 0 || h <= 0) return
 
-                                    var edge = Math.max(0, Math.min(w, mediaCard.progress * w))
+                                    var edge = Math.max(0, Math.min(w, waveCanvas.progress * w))
                                     var midY = h / 2
                                     var taper = Math.max(30, Math.min(90, w * 0.12))
                                     var freq = 2 * Math.PI / waveCanvas.waveLength
@@ -404,14 +403,15 @@ Item {
                                         ctx.stroke()
                                     }
 
-                                    ctx.strokeStyle = mediaCard.mediaAccent
+                                    ctx.strokeStyle = waveCanvas.ink
                                     ctx.beginPath()
-                                    for (var i = 0; i <= w; i += 2) {
+                                    for (var i = 0; i < edge; i += 2) {
                                         var amp = waveCanvas.amplitude * waveCanvas.ampFactor(i, edge, taper)
                                         var y = midY + Math.sin(i * freq + waveCanvas.phase) * amp
                                         if (i === 0) ctx.moveTo(i, y)
                                         else ctx.lineTo(i, y)
                                     }
+                                    ctx.lineTo(edge, midY)
                                     ctx.stroke()
 
                                     var thumbR = waveCanvas.hovered ? 5 : 3.5
@@ -429,7 +429,7 @@ Item {
                             Timer {
                                 interval: 50
                                 repeat: true
-                                running: waveCanvas.playing && waveCanvas.visible && center.visible
+                                running: waveCanvas.playing && waveCanvas.progress > 0 && waveCanvas.visible && center.visible
                                     && center.svc !== null && center.svc.centerOpen
                                 onTriggered: () => {
                                     waveCanvas.phase += 0.14
@@ -442,7 +442,6 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                property bool dragging: false
 
                                 function seekTo(posX) {
                                     if (!rootRef || rootRef.mediaLenMs <= 0) return
@@ -452,17 +451,8 @@ Item {
                                     rootRef.mediaPosMs = targetMs
                                 }
 
-                                onPressed: (mouse) => {
-                                    dragging = true
-                                    seekTo(mouse.x)
-                                }
-                                onPositionChanged: (mouse) => {
-                                    if (dragging) seekTo(mouse.x)
-                                }
-                                onReleased: (mouse) => {
-                                    dragging = false
-                                }
-}
+                                onReleased: mouse => seekTo(mouse.x)
+                            }
                     }
 
                     RowLayout {

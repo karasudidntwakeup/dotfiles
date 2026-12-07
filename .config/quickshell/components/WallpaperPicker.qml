@@ -72,6 +72,8 @@ Item {
 
     FileView {
         id: listFile
+        property string lastManifest: ""
+        property bool incomplete: false
         path: window.cacheDir + "/wallpaper-list.json"
         watchChanges: true
         blockLoading: true
@@ -82,6 +84,10 @@ Item {
     function parseManifest() {
         var raw = String(listFile.text() || "")
         if (raw.trim().length === 0) return
+        if (raw === listFile.lastManifest) {
+            if (listFile.incomplete) Qt.callLater(window.triggerIndexer)
+            return
+        }
         var out = []
         var done = true
         try {
@@ -102,7 +108,10 @@ Item {
             out.sort(function (a, b) { return b.mtime - a.mtime })
         } catch (e) {
             console.log("[wallpaper] manifest parse error:", e, "len=" + raw.length)
+            return
         }
+        listFile.lastManifest = raw
+        listFile.incomplete = !done
         wallpaperModel = out
         applyFilters()
         isLoaded = true
@@ -122,9 +131,7 @@ Item {
         id: indexer
         running: false
         command: ["python3", window.scriptDir + "/color_extract.py", window.srcDir, window.cacheDir]
-        stdout: StdioCollector { onStreamFinished: Qt.callLater(() => listFile.reload()) }
-        stderr: StdioCollector {}
-        onExited: Qt.callLater(() => listFile.reload())
+        onExited: code => { if (code === 0) listFile.reload() }
     }
 
     function triggerIndexer() {

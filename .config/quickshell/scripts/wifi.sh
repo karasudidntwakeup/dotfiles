@@ -26,8 +26,10 @@ connected="false"
 if [ -n "$ip" ]; then
     connected="true"
     if [ -d "/sys/class/net/$iface/wireless" ] || [ -e "/sys/class/net/$iface/phy80211" ]; then
-        status="$(iwctl station "$iface" show 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')"
-        rssi="$(printf '%s\n' "$status" | awk '/RSSI/ && !/Average/ { print $(NF-1); exit }')"
+        rssi="$(iwctl station "$iface" show 2>/dev/null | awk '
+            { gsub(/\033\[[0-9;]*m/, "") }
+            /RSSI/ && !/Average/ && $(NF-1) ~ /^-?[0-9]+$/ { print $(NF-1); exit }
+        ')"
         if [ -n "$rssi" ]; then
             signal=$(( (100 + rssi) * 100 / 60 ))
             [ "$signal" -gt 100 ] && signal=100
@@ -38,9 +40,24 @@ if [ -n "$ip" ]; then
     fi
 
     # Sample the receive counter against the previous poll.
-    rxnow="$(cat "/sys/class/net/$iface/statistics/rx_bytes" 2>/dev/null)"
+    rxnow=""
+    read -r rxnow 2>/dev/null < "/sys/class/net/$iface/statistics/rx_bytes" || rxnow=""
+fi
+
+# The persistent shell can keep its own baseline without touching the disk.
+if [ "${1:-}" = "--sample" ]; then
+    ifindex=0
+    if [ -n "${rxnow:-}" ]; then
+        read -r ifindex 2>/dev/null < "/sys/class/net/$iface/ifindex" || ifindex=0
+    fi
+    printf '{"connected":%s,"signal":"%s","rx":%s,"ifindex":%s,"ip":"%s"}\n' \
+        "$connected" "$signal" "${rxnow:-0}" "$ifindex" "$ip"
+    exit 0
+fi
+
+if [ -n "${rxnow:-}" ]; then
     state_dir="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}/quickshell"
-    if [ -n "$rxnow" ] && (umask 077 && mkdir -p -- "$state_dir"); then
+    if [ -d "$state_dir" ] || (umask 077 && mkdir -p -- "$state_dir"); then
         statefile="$state_dir/wifi-down-$iface.state"
         now="$(date +%s)"
         old_time=''
@@ -53,8 +70,9 @@ if [ -n "$ip" ]; then
             down=$(( (rxnow - old_rx) / (now - old_time) ))
         fi
         if sample="$(mktemp "$state_dir/.wifi-down-XXXXXXXX")"; then
-            printf '%s %s\n' "$now" "$rxnow" > "$sample" &&
-                mv -f -- "$sample" "$statefile" || rm -f -- "$sample"
+            if ! printf '%s %s\n' "$now" "$rxnow" > "$sample" || ! mv -f -- "$sample" "$statefile"; then
+                rm -f -- "$sample"
+            fi
         fi
     fi
 fi

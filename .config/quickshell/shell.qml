@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
 import Quickshell.Services.UPower
+import Quickshell.Bluetooth
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -45,7 +46,7 @@ ShellRoot {
         var map = colorFile.paletteMap
         var value = light ? map[name + "_light"] || map[name] : map[name]
         var fallback = root.surfaceFallbacks[name]
-        if (fallback && (!value || (light ? root.relativeLuminance(value) < 0.20 : root.relativeLuminance(value) > 0.175)))
+        if (fallback && (!value || (light ? root.relativeLuminance(value) < 0.55 : root.relativeLuminance(value) > 0.175)))
             return fallback[light ? 0 : 1]
 
         if (name === "on_surface" || name === "on_surface_variant" || name === "on_background") {
@@ -53,9 +54,10 @@ ShellRoot {
                 "surface", "surface_container_lowest", "surface_container_low",
                 "surface_container", "surface_container_high", "surface_container_highest"
             ]
-            var ink = light ? "#000000" : "#ffffff"
-            if (!value) return ink
-            if (surfaces.some(role => root.contrastRatio(value, root.colorOf(role, light)) < 4.5))
+            const muted = name === "on_surface_variant"
+            const minimum = light && !muted ? 7 : 4.5
+            const ink = light ? (muted ? "#454d5b" : "#171a21") : "#ffffff"
+            if (!value || surfaces.some(role => root.contrastRatio(value, root.colorOf(role, light)) < minimum))
                 return ink
         }
         return value || "#808080"
@@ -131,14 +133,35 @@ ShellRoot {
         return root.relativeLuminance(background) < 0.179 ? "#ffffff" : "#000000"
     }
 
-    function readableColor(foreground, background) {
-        if (root.contrastRatio(foreground, background) >= 4.5) return Qt.color(foreground)
-        var ink = root.contrastColor(background)
-        for (var amount of [0.25, 0.5, 0.75]) {
-            var candidate = root.mixColor(foreground, ink, amount)
-            if (root.contrastRatio(candidate, background) >= 4.5) return candidate
+    function readableColor(foreground, background, minimum = 4.5) {
+        const bg = root.relativeLuminance(background)
+        const darker = (bg + 0.05) / minimum - 0.05
+        const lighter = (bg + 0.05) * minimum - 0.05
+        const meetsContrast = candidate => {
+            const luminance = root.relativeLuminance(candidate)
+            return luminance <= darker || luminance >= lighter
         }
-        return Qt.color(ink)
+        if (meetsContrast(foreground)) return Qt.color(foreground)
+        var ink = root.contrastColor(background)
+        let low = 0
+        let high = 1
+        for (let i = 0; i < 7; i++) {
+            const amount = (low + high) / 2
+            if (meetsContrast(root.mixColor(foreground, ink, amount)))
+                high = amount
+            else
+                low = amount
+        }
+        return root.mixColor(foreground, ink, high)
+    }
+
+    function mutedInk(background, strength = 0.5) {
+        const ink = root.contrastColor(background)
+        return root.readableColor(root.mixColor(background, ink, strength), background)
+    }
+
+    function pillBorder(accent, background) {
+        return root.readableColor(root.mixColor(background, accent, 0.4), background, 1.6)
     }
 
     readonly property color primary: colorOf("primary")
@@ -268,6 +291,7 @@ ShellRoot {
     property var removableDrives: []
 
     function refreshStorage() {
+        if (!notifSvc.centerOpen) return
         if (removableProc.running || mountedDisksProc.running) {
             removableDebounce.restart()
             return
@@ -354,7 +378,7 @@ ShellRoot {
         running: true
         stdout: SplitParser {
             onRead: data => {
-                if (data && data.indexOf("refresh") >= 0 && !removableDebounce.running)
+                if (notifSvc.centerOpen && data && data.indexOf("refresh") >= 0 && !removableDebounce.running)
                     removableDebounce.restart()
             }
         }
@@ -449,17 +473,17 @@ ShellRoot {
         onExited: code => { if (code !== 0) { prayerText = ""; prayerName = "" } }
     }
 
-    Process {
-        id: memProc
-        command: ["sh", Quickshell.shellDir + "/scripts/mem.sh"]
-        stdout: SplitParser {
-            onRead: data => {
-                if (!data) return
-                var parts = data.trim().split("|")
-                var used = parts[0] || ""
-                root.memText = used ? used + "G" : ""
-                root.memPercent = parseInt(parts[1] || "0", 10) || 0
-            }
+    FileView {
+        id: memInfo
+        path: "/proc/meminfo"
+        onLoaded: {
+            const info = memInfo.text()
+            const total = /^MemTotal:\s+(\d+)/m.exec(info)
+            const available = /^MemAvailable:\s+(\d+)/m.exec(info)
+            if (!total || !available || Number(total[1]) <= 0) return
+            const used = Number(total[1]) - Number(available[1])
+            root.memText = (used / 1048576).toFixed(1) + "G"
+            root.memPercent = Math.floor(100 * used / Number(total[1]))
         }
     }
 
@@ -499,12 +523,14 @@ ShellRoot {
 
     Process {
         id: weatherWeekProc
+        property real lastSuccessMs: 0
         command: ["sh", Quickshell.shellDir + "/scripts/weather_week.sh"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
                     var v = JSON.parse(this.text.trim())
-                    if (!(v instanceof Array)) return
+                    if (!(v instanceof Array) || v.length === 0) return
+                    weatherWeekProc.lastSuccessMs = Date.now()
                     // Keep the old reference when nothing changed, so the
                     // forecast columns in the NotifCenter are not rebuilt.
                     if (JSON.stringify(v) !== JSON.stringify(root.weatherWeek))
@@ -532,13 +558,6 @@ ShellRoot {
     }
 
     Timer {
-        interval: 60000
-        running: true
-        repeat: true
-        onTriggered: updatePrayerCountdown()
-    }
-
-    Timer {
         interval: 30000
         running: root.prayerName.length > 0 && !root.prayerAlerted
         repeat: true
@@ -557,7 +576,7 @@ ShellRoot {
         interval: 15000
         running: true
         repeat: true
-        onTriggered: { if (!memProc.running) memProc.running = true }
+        onTriggered: memInfo.reload()
     }
 
     // NOTE: mountedDisksProc has no timer — the disk cards live in the
@@ -635,11 +654,24 @@ ShellRoot {
         }
     }
 
-    readonly property var battery: UPower.displayDevice
-    readonly property int batteryPercent: battery ? Math.round(battery.percentage * 100) : 0
-    readonly property bool charging: battery && (battery.state === UPowerDeviceState.Charging
-        || battery.state === UPowerDeviceState.FullyCharged
-        || battery.state === UPowerDeviceState.PendingCharge)
+    readonly property UPowerDevice battery: UPower.displayDevice
+    readonly property bool hasBattery: battery !== null && battery.isPresent
+        && (battery.type === UPowerDeviceType.Battery || battery.type === UPowerDeviceType.Ups)
+    readonly property int batteryPercent: hasBattery
+        ? Math.round(Math.max(0, Math.min(1, battery.percentage)) * 100) : 0
+    readonly property bool batteryCharging: hasBattery && battery.state === UPowerDeviceState.Charging
+    readonly property bool batteryFull: hasBattery && battery.state === UPowerDeviceState.FullyCharged
+    readonly property color batteryTint: {
+        const green = root.barColor("secondary_fixed_dim")
+        if (batteryFull) return green
+        if (batteryCharging)
+            return root.mixColor(root.barColor("primary_fixed_dim"), green, batteryPercent / 100)
+
+        const amber = root.barColor("wifi")
+        if (batteryPercent < 50)
+            return root.mixColor(root.barColor("error"), amber, batteryPercent / 50)
+        return root.mixColor(amber, green, (batteryPercent - 50) / 50)
+    }
 
     function shortLayout(name) {
         if (!name) return ""
@@ -651,7 +683,7 @@ ShellRoot {
     property string networkIp: ""
     property bool networkConnected: false
     property int networkSignal: 0
-    property int networkDown: 0
+    property real networkDown: 0
 
     function formatSpeed(bytesPerSec) {
         var b = bytesPerSec || 0
@@ -661,7 +693,10 @@ ShellRoot {
 
     Process {
         id: netProc
-        command: ["sh", Quickshell.shellDir + "/scripts/wifi.sh"]
+        property int lastIndex: 0
+        property real lastRx: 0
+        property real lastSampleMs: 0
+        command: ["sh", Quickshell.shellDir + "/scripts/wifi.sh", "--sample"]
         stdout: SplitParser {
             onRead: data => {
                 if (data) {
@@ -670,7 +705,14 @@ ShellRoot {
                         root.networkConnected = d.connected === true
                         root.networkIp = d.ip || ""
                         root.networkSignal = parseInt(d.signal) || 0
-                        root.networkDown = parseInt(d.down) || 0
+                        const now = Date.now()
+                        const elapsed = now - netProc.lastSampleMs
+                        root.networkDown = d.ifindex > 0 && d.ifindex === netProc.lastIndex
+                            && d.rx >= netProc.lastRx && elapsed > 0
+                            ? (d.rx - netProc.lastRx) * 1000 / elapsed : 0
+                        netProc.lastIndex = d.ifindex
+                        netProc.lastRx = d.rx
+                        netProc.lastSampleMs = now
                     } catch(e) {}
                 }
             }
@@ -684,54 +726,10 @@ ShellRoot {
         onTriggered: { if (!netProc.running) netProc.running = true }
     }
 
-    property string bluetoothText: ""
-    property string bluetoothStatus: "off"
-
-    Process {
-        id: btProc
-        command: ["sh", Quickshell.shellDir + "/scripts/bluetooth.sh"]
-        stdout: SplitParser {
-            onRead: data => {
-                if (data) {
-                    var t = data.trim()
-                    if (t.indexOf("󰂲") >= 0) {
-                        root.bluetoothStatus = "off"
-                        root.bluetoothText = "OFF"
-                    } else if (t.indexOf("󰂱") >= 0) {
-                        root.bluetoothStatus = "connected"
-                        root.bluetoothText = t.replace(/^󰂱\s*/, "")
-                    } else {
-                        root.bluetoothStatus = "on"
-                        root.bluetoothText = "ON"
-                    }
-                }
-            }
-        }
-    }
-
-    Process {
-        id: btCmd
-        command: ["bluetoothctl", "disconnect"]
-        onExited: btProc.running = true
-    }
-
-    Timer {
-        id: btPoll
-        interval: 10000
-        running: true
-        repeat: true
-        // Idle backoff: radio off → re-check every 6th tick (60s).
-        property int idleTicks: 0
-        onTriggered: {
-            if (root.bluetoothStatus === "off") {
-                btPoll.idleTicks++
-                if (btPoll.idleTicks < 6) return
-                btPoll.idleTicks = 0
-            } else {
-                btPoll.idleTicks = 0
-            }
-            if (!btProc.running) btProc.running = true
-        }
+    readonly property BluetoothDevice connectedDevice: {
+        const adapter = Bluetooth.defaultAdapter
+        if (!adapter || !adapter.enabled) return null
+        return adapter.devices.values.find(device => device.connected) || null
     }
 
     property string mediaStatus: "none"
@@ -778,23 +776,10 @@ ShellRoot {
 
     Timer {
         id: mediaSync
-        interval: 2000
+        interval: root.mediaStatus === "none" ? 10000 : 2000
         running: notifSvc.centerOpen
         repeat: true
-        // Media lives in the notification center: no polling at all while
-        // it's closed. While open, back off to every 5th tick (10s) when
-        // nothing is playing.
-        property int idleTicks: 0
-        onTriggered: {
-            if (root.mediaStatus === "none") {
-                mediaSync.idleTicks++
-                if (mediaSync.idleTicks < 5) return
-                mediaSync.idleTicks = 0
-            } else {
-                mediaSync.idleTicks = 0
-            }
-            if (!mediaProc.running) mediaProc.running = true
-        }
+        onTriggered: { if (!mediaProc.running) mediaProc.running = true }
     }
 
     Timer {
@@ -893,23 +878,15 @@ ShellRoot {
         }
     }
 
-    property string clockText: ""
-    property string clockDateText: ""
-
-    Timer {
-        interval: 1000
-        running: true
-        repeat: true
-        onTriggered: {
-            var now = new Date()
-            var t = Qt.formatDateTime(now, "hh:mm AP")
-            if (t !== root.clockText) root.clockText = t
-            var d = Qt.formatDateTime(now, "ddd MMM d")
-            if (d !== root.clockDateText) root.clockDateText = d
-            // NOTE: day/night comes from real sunrise/sunset via weather.sh —
-            // do not override it here with the fixed-hour guess.
-        }
+    SystemClock {
+        id: wallClock
+        precision: SystemClock.Minutes
+        onDateChanged: root.updatePrayerCountdown()
     }
+
+    readonly property date currentMinute: wallClock.date
+    readonly property string clockText: Qt.formatDateTime(currentMinute, "hh:mm AP")
+    readonly property string clockDateText: Qt.formatDateTime(currentMinute, "ddd MMM d")
 
     // QS-native wallpaper: one Background-layer window per screen.
     Variants {
@@ -938,14 +915,9 @@ ShellRoot {
 
     Component.onCompleted: {
         Quickshell.execDetached(["mkdir", "-p", Quickshell.env("HOME") + "/.cache/quickshell"])
-        var _now = new Date()
-        root.clockText = Qt.formatDateTime(_now, "hh:mm AP")
-        root.clockDateText = Qt.formatDateTime(_now, "ddd MMM d")
         root.startupQueue = [
-            () => { memProc.running = true },
             () => { netProc.running = true },
             () => { volProc.running = true },
-            () => { btProc.running = true },
             () => { weatherProc.running = true },
             () => { prayerProc.running = true }
         ]
@@ -1037,7 +1009,7 @@ ShellRoot {
         radius: root.pillRadius
         color: root.tonalPillColor(tint, true)
         border.width: 1
-        border.color: root.withAlpha(Qt.color(root.barColor("outline_variant")), 0.38)
+        border.color: root.pillBorder(pill.tint, pill.color)
         property int enterOrder: 0
         property real enterShift: 10
         opacity: 0
@@ -1109,26 +1081,18 @@ ShellRoot {
 
     component DynamicPill: Rectangle {
         id: dc
-        property int padX: 14
-        property int iconSize: root.fontSize + 2
-        // Auto static fallback when RAM is high or QS_NO_DYNAMIC=1.
-        // Stops smoothing + shadows (the expensive parts), keeps text.
+        property int padX: 20
+        // Reduce effects when memory use is high or QS_NO_DYNAMIC is set.
         readonly property bool staticMode: Quickshell.env("QS_NO_DYNAMIC") === "1" || root.memPercent >= 85
-        // Pill gets its own `wifi` token (peach) — wifi strength is also
-        // shown by the live arcs inside. Red only offline.
-        readonly property color tint: root.networkConnected ? root.barColor("keymap") : root.barColor("error")
+        readonly property color tint: root.networkConnected
+            ? root.mixColor(root.barColor("wifi"), root.barColor("keymap"), root.networkSignal / 100)
+            : root.barColor("outline_variant")
         readonly property color pillTextColor: root.contrastColor(dc.color)
-        readonly property bool hovering: dcArea.containsMouse || dcArea.pressed
-        // Smoothed signal so arcs animate live instead of jumping.
-        // Disabled in staticMode: direct assignment, no animation churn.
-        property real liveSignal: root.networkSignal
-        Behavior on liveSignal { enabled: !dc.staticMode; Anim { type: Anim.StandardLarge } }
-
         implicitHeight: root.pillHeight
         radius: root.pillRadius
         color: root.tonalPillColor(dc.tint, true)
         border.width: 1
-        border.color: root.withAlpha(Qt.color(root.barColor("outline_variant")), 0.38)
+        border.color: root.pillBorder(dc.tint, dc.color)
         property int enterOrder: 0
         property real enterShift: 10
         opacity: 0
@@ -1156,105 +1120,55 @@ ShellRoot {
         Behavior on implicitWidth { enabled: !dc.staticMode; Anim { type: Anim.BouncyFast } }
         Behavior on color { CAnim { } }
 
-        scale: dc.staticMode ? 1.0 : (dcArea.pressed ? 0.94 : dcArea.containsMouse ? 1.06 : 1.0)
+        scale: !dc.staticMode && networkHover.hovered ? 1.06 : 1.0
         Behavior on scale { enabled: !dc.staticMode; Anim { type: Anim.BouncyFast } }
 
         Row {
             id: dcRow
             anchors.centerIn: parent
-            spacing: 8
+            spacing: 6
 
-            Item {
+            Canvas {
+                id: wifiIcon
                 anchors.verticalCenter: parent.verticalCenter
-                implicitWidth: arcC.width + 8
-                implicitHeight: root.pillHeight
+                width: 22
+                height: 22
+                antialiasing: true
 
-                Canvas {
-                    id: arcC
-                    anchors.centerIn: parent
-                    // Follow the pill height so the icon scales with the bar.
-                    width: root.pillHeight - 3
-                    height: root.pillHeight - 3
-                    antialiasing: true
-                    property int percent: root.batteryPercent
-                    property bool charging: root.charging
-                    property color base: dc.pillTextColor
-                    property real signal: dc.liveSignal
-                    property bool wifiConnected: root.networkConnected
+                property color tint: root.readableColor(dc.tint, dc.color)
+                property color dimTint: root.readableColor(root.mixColor(dc.color, tint, 0.5), dc.color, 3)
+                readonly property int litArcs: !root.networkConnected ? -1
+                    : root.networkSignal >= 70 ? 3
+                    : root.networkSignal >= 45 ? 2
+                    : root.networkSignal >= 20 ? 1 : 0
 
-                    onPercentChanged: requestPaint()
-                    onChargingChanged: requestPaint()
-                    onBaseChanged: requestPaint()
-                    onSignalChanged: requestPaint()
-                    onWifiConnectedChanged: requestPaint()
-                    onWidthChanged: requestPaint()
-                    onHeightChanged: requestPaint()
+                onTintChanged: requestPaint()
+                onDimTintChanged: requestPaint()
+                onLitArcsChanged: requestPaint()
 
-                    onPaint: {
-                        var ctx = arcC.getContext("2d")
-                        ctx.reset()
-                        var w = arcC.width
-                        var h = arcC.height
-                        if (w <= 0 || h <= 0) return
-                        // Resolution-independent: the artwork below is authored
-                        // in a 32x32 design box, scaled to fit the canvas.
-                        var s = Math.min(w, h) / 32
-                        ctx.translate((w - 32 * s) / 2, (h - 32 * s) / 2)
-                        ctx.scale(s, s)
-                        var cx = 16
-                        var cy = 16
-                        var r = 13.5
-                        var gapRad = Math.PI / 4
-                        var maxSweep = 2 * Math.PI - 2 * gapRad
-                        ctx.lineCap = "round"
-                        ctx.lineWidth = 3
-                        var capInset = (ctx.lineWidth / 2) / r
-                        var sweepMax = maxSweep - 2 * capInset
-                        var frac = Math.max(0, Math.min(1, arcC.percent / 100))
-                        var start = Math.PI / 2 + gapRad + capInset
+                onPaint: {
+                    const ctx = getContext("2d")
+                    const ink = wifiIcon.tint
+                    const dim = wifiIcon.dimTint
+                    const x = width / 2
+                    const strokeWidth = 1.8
+                    const outerRadius = 10.8
+                    const dotRadius = 1.8
+                    // Center the visible bounds from the outer arc to the dot.
+                    const y = (height + outerRadius + strokeWidth / 2 - dotRadius) / 2
+                    ctx.reset()
+                    ctx.lineCap = "round"
+                    ctx.lineWidth = strokeWidth
+                    ctx.fillStyle = litArcs >= 0 ? ink : dim
+                    ctx.beginPath()
+                    ctx.arc(x, y, dotRadius, 0, Math.PI * 2)
+                    ctx.fill()
 
-                        ctx.strokeStyle = Qt.rgba(arcC.base.r, arcC.base.g, arcC.base.b, 0.13)
+                    for (let i = 0; i < 3; i++) {
+                        ctx.strokeStyle = i < litArcs ? ink : dim
                         ctx.beginPath()
-                        ctx.arc(cx, cy, r, start, start + sweepMax)
+                        ctx.arc(x, y, outerRadius - (2 - i) * 3.3, Math.PI * 1.25, Math.PI * 1.75)
                         ctx.stroke()
-
-                        ctx.strokeStyle = arcC.base
-                        ctx.beginPath()
-                        ctx.arc(cx, cy, r, start, start + sweepMax * frac)
-                        ctx.stroke()
-
-                        if (arcC.charging) {
-                            var bc = arcC.base
-                            ctx.fillStyle = Qt.rgba(bc.r, bc.g, bc.b, 1)
-                            ctx.beginPath()
-                            ctx.arc(cx - 3, cy + 10.5, 1.6, 0, Math.PI * 2)
-                            ctx.fill()
-                            ctx.beginPath()
-                            ctx.arc(cx + 3, cy + 10.5, 1.6, 0, Math.PI * 2)
-                            ctx.fill()
-                        }
-
-                        var gy = cy + 4
-                        ctx.lineWidth = 1.8
-                        // Live signal: dot + 3 arcs light up by thresholds.
-                        // Disconnected -> everything dim.
-                        var litArcs = !arcC.wifiConnected ? -1
-                            : arcC.signal >= 70 ? 3
-                            : arcC.signal >= 45 ? 2
-                            : arcC.signal >= 20 ? 1 : 0
-                        var dotA = arcC.wifiConnected ? 1.0 : 0.18
-                        var b = arcC.base
-                        ctx.fillStyle = Qt.rgba(b.r, b.g, b.b, dotA)
-                        ctx.beginPath()
-                        ctx.arc(cx, gy, 1.8, 0, Math.PI * 2)
-                        ctx.fill()
-                        for (var i = 0; i < 3; i++) {
-                            var a = (i < litArcs) ? 1.0 : 0.18
-                            ctx.strokeStyle = Qt.rgba(b.r, b.g, b.b, a)
-                            ctx.beginPath()
-                            ctx.arc(cx, gy, 4.2 + i * 3.3, Math.PI * 1.25, Math.PI * 1.75)
-                            ctx.stroke()
-                        }
                     }
                 }
             }
@@ -1269,38 +1183,11 @@ ShellRoot {
             }
         }
 
-        Rectangle {
-            id: tip
-            anchors.left: dc.right
-            anchors.leftMargin: 6
-            anchors.verticalCenter: parent.verticalCenter
-            width: tipText.implicitWidth + 14
-            height: 22
-            radius: 10
-            color: root.barColor("surface_container")
-            border.width: 1
-            border.color: root.withAlpha(Qt.color(root.barColor("outline_variant")), 0.38)
-            opacity: dc.hovering ? 1 : 0
-            Behavior on opacity { Anim { type: Anim.DefaultEffects } }
-
-            Text {
-                id: tipText
-                anchors.centerIn: parent
-                text: root.charging ? "CHARGING" : root.batteryPercent + "%"
-                color: !root.charging && root.batteryPercent < 15 ? root.readableColor(root.barColor("error"), tip.color) : root.contrastColor(tip.color)
-                font.family: root.fontFamily
-                font.pixelSize: root.fontSize - 1
-                font.weight: Font.Normal
-            }
-        }
-
-        MouseArea {
-            id: dcArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+        HoverHandler {
+            id: networkHover
         }
     }
+
     component VolumeIcon: Canvas {
         id: v
         property color tint: "#ffffff"
@@ -1727,7 +1614,7 @@ ShellRoot {
                 mutedColor: Qt.color(root.colorOf("on_surface_variant"))
                 hoverColor: Qt.color(root.colorOf("surface_container_high"))
                 selectedColor: Qt.color(root.colorOf("surface_container_highest"))
-                accentColor: Qt.color(root.colorOf("primary"))
+                accentColor: root.readableColor(root.primary, surfaceColor)
                 iconFont: root.iconFont
                 uiFont: root.uiFont
                 onIsApplyingChanged: wallpaperWin.setBusy(isApplying)
@@ -1750,7 +1637,7 @@ ShellRoot {
                 mutedColor: Qt.color(root.colorOf("on_surface_variant"))
                 hoverColor: Qt.color(root.colorOf("surface_container_high"))
                 selectedColor: Qt.color(root.colorOf("surface_container_highest"))
-                accentColor: Qt.color(root.colorOf("primary"))
+                accentColor: root.readableColor(root.primary, surfaceColor)
                 iconFont: root.iconFont
                 uiFont: root.uiFont
                 onIsApplyingChanged: themeWin.setBusy(isApplying)
@@ -1805,7 +1692,9 @@ ShellRoot {
             if (!open) return
             // Center-only data: fetch on open instead of polling at idle.
             if (!mediaProc.running) mediaProc.running = true
-            if (!weatherWeekProc.running) weatherWeekProc.running = true
+            const age = Date.now() - weatherWeekProc.lastSuccessMs
+            if (!weatherWeekProc.running && (age < 0 || age >= 600000))
+                weatherWeekProc.running = true
             root.refreshStorage()
             Qt.callLater(() => {
                 if (notifWin.open && notifWin.item)
@@ -1859,7 +1748,8 @@ ShellRoot {
                     //  faith      → yellow `prayer` token         (prayer)
                     //  devices    → green  secondary_fixed_dim    (bluetooth)
                     //  chrome     → neutral surface_container_high (volume base)
-                    //  net        → peach `wifi` token            (net/battery)
+                    //  net        → peach to mauve by signal     (network)
+                    //  power      → red to amber to green        (battery)
                     //  input      → mauve `keymap` token          (keyboard)
                     //  audio      → grey→blue volTint, red on mute (volume)
                     //  pressure   → green→yellow→red memTint      (memory)
@@ -1934,16 +1824,17 @@ ShellRoot {
                         id: btPill
                         enterOrder: 3
                         iconSource: bluetoothIconSource
-                        label: root.bluetoothText
+                        label: root.connectedDevice && root.connectedDevice.batteryAvailable
+                            ? Math.round(root.connectedDevice.battery * 100) + "%" : ""
                         tint: root.barColor("secondary_fixed_dim")
-                        visible: root.bluetoothStatus === "connected"
+                        visible: root.connectedDevice !== null
 
                         Component {
                             id: bluetoothIconSource
                             BluetoothIcon { tint: btPill.pillTextColor }
                         }
 
-                        clickArea.onClicked: btCmd.running = true
+                        clickArea.onClicked: { if (root.connectedDevice) root.connectedDevice.disconnect() }
                     }
 
                     Module {
@@ -1988,21 +1879,77 @@ ShellRoot {
                         enterOrder: 7
                     }
 
+                    Module {
+                        id: batteryPill
+                        enterOrder: 8
+                        visible: root.hasBattery
+                        iconSource: batteryMeterSource
+                        label: root.batteryPercent + "%" + (root.batteryCharging ? " ⚡︎" : "")
+                        tint: root.batteryTint
+                        clickArea.enabled: false
+                        Accessible.name: "Battery " + root.batteryPercent + "%"
+                            + (root.batteryCharging ? ", charging" : root.batteryFull ? ", fully charged" : "")
+
+                        Component {
+                            id: batteryMeterSource
+                            Item {
+                                id: meter
+                                readonly property color tint: batteryPill.pillTextColor
+                                readonly property color fillTint: root.readableColor(batteryPill.tint, batteryPill.color)
+                                readonly property int percent: root.batteryPercent
+
+                                implicitWidth: 22
+                                implicitHeight: 12
+
+                                Rectangle {
+                                    id: batteryBody
+                                    anchors.left: parent.left
+                                    anchors.right: terminal.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: parent.height
+                                    radius: 3
+                                    color: "transparent"
+                                    border.color: meter.tint
+                                    border.width: 1
+
+                                    Rectangle {
+                                        x: 2
+                                        y: 2
+                                        width: Math.round((batteryBody.width - 4) * meter.percent / 100)
+                                        height: batteryBody.height - 4
+                                        radius: 1
+                                        color: meter.fillTint
+                                    }
+                                }
+
+                                Rectangle {
+                                    id: terminal
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 2
+                                    height: 5
+                                    radius: 1
+                                    color: meter.tint
+                                }
+                            }
+                        }
+                    }
+
                     Rectangle {
                         id: clockPill
-                        property int enterOrder: 8
+                        property int enterOrder: 9
                         property color tint: root.calDemand
                             ? root.mixColor(root.barColor("tertiary_container"), "#ffffff", 0.3)
                             : root.barColor("tertiary_container")
                         readonly property color pillTextColor: root.contrastColor(clockPill.color)
-                        readonly property color dimTextColor: Qt.rgba(pillTextColor.r, pillTextColor.g, pillTextColor.b, 0.62)
+                        readonly property color dimTextColor: root.mutedInk(clockPill.color, 0.62)
 
                         implicitWidth: clockRow.implicitWidth + 20
                         implicitHeight: root.pillHeight
                         radius: root.pillRadius
                         color: root.tonalPillColor(tint, true)
                         border.width: 1
-                        border.color: root.withAlpha(Qt.color(root.barColor("outline_variant")), 0.38)
+                        border.color: root.pillBorder(clockPill.tint, clockPill.color)
                         property real enterShift: 10
                         opacity: 0
                         transform: Translate { y: clockPill.enterShift }
@@ -2035,33 +1982,38 @@ ShellRoot {
                             Canvas {
                                 id: timeIcon
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 14
-                                height: 14
+                                width: 16
+                                height: 16
                                 antialiasing: true
-                                property color fg: clockPill.pillTextColor
-                                property color bg: clockPill.color
-                                onFgChanged: requestPaint()
-                                onBgChanged: requestPaint()
+                                readonly property date time: root.currentMinute
+                                readonly property color faceColor: root.readableColor(clockPill.tint, clockPill.color)
+                                readonly property color handColor: clockPill.pillTextColor
+                                onTimeChanged: requestPaint()
+                                onFaceColorChanged: requestPaint()
+                                onHandColorChanged: requestPaint()
+
                                 onPaint: {
-                                    var ctx = getContext("2d")
+                                    const ctx = getContext("2d")
+                                    const center = 8
+                                    const minutes = timeIcon.time.getMinutes()
+                                    const hours = timeIcon.time.getHours() % 12 + minutes / 60
                                     ctx.reset()
-                                    var c = width / 2
-                                    ctx.lineCap = "round"
-                                    ctx.fillStyle = timeIcon.fg
+                                    ctx.strokeStyle = timeIcon.faceColor
+                                    ctx.lineWidth = 1.5
                                     ctx.beginPath()
-                                    ctx.arc(c, c, 6, 0, Math.PI * 2)
-                                    ctx.fill()
-                                    ctx.strokeStyle = timeIcon.bg
-                                    var hand = (frac, len, w) => {
-                                        var a = frac * Math.PI * 2 - Math.PI / 2
-                                        ctx.lineWidth = w
-                                        ctx.beginPath()
-                                        ctx.moveTo(c, c)
-                                        ctx.lineTo(c + Math.cos(a) * len, c + Math.sin(a) * len)
-                                        ctx.stroke()
-                                    }
-                                    hand(10 / 12, 2.8, 1.9)
-                                    hand(9 / 60, 4.0, 1.6)
+                                    ctx.arc(center, center, 6.5, 0, Math.PI * 2)
+                                    ctx.stroke()
+
+                                    const hourAngle = hours * Math.PI / 6
+                                    const minuteAngle = minutes * Math.PI / 30
+                                    ctx.strokeStyle = timeIcon.handColor
+                                    ctx.lineCap = "round"
+                                    ctx.lineJoin = "round"
+                                    ctx.beginPath()
+                                    ctx.moveTo(center + Math.sin(hourAngle) * 2.8, center - Math.cos(hourAngle) * 2.8)
+                                    ctx.lineTo(center, center)
+                                    ctx.lineTo(center + Math.sin(minuteAngle) * 4.4, center - Math.cos(minuteAngle) * 4.4)
+                                    ctx.stroke()
                                 }
                             }
 

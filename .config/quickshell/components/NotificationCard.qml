@@ -27,7 +27,7 @@ Item {
     })()
 
     readonly property color cardColor: rootRef
-        ? rootRef.pillColor("surface_container_highest")
+        ? rootRef.colorOf("surface_container_highest")
         : "#f3dfd1"
     // Same hairline as the panel's own cards (weather, storage rows): a light
     // wash of the card's own text colour rather than a themed border token.
@@ -37,7 +37,7 @@ Item {
     readonly property color fg: rootRef
         ? rootRef.contrastColor(card.cardColor)
         : "#000000"
-    readonly property color mute: rootRef ? rootRef.withAlpha(card.fg, 0.72) : "#666666"
+    readonly property color mute: rootRef ? rootRef.mutedInk(card.cardColor, 0.65) : "#666666"
     readonly property string iconFont: rootRef ? rootRef.iconFont : "Symbols Nerd Font"
     readonly property string uiFont: rootRef && rootRef.uiFont ? rootRef.uiFont : "Geist"
     readonly property int fontSize: rootRef ? rootRef.fontSize : 13

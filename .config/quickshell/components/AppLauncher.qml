@@ -65,7 +65,6 @@ Item {
 
     onActiveChanged: {
         if (launcher.active) {
-            launcher.reloadApps()
             searchField.text = ""
             launcher.filterApps("")
             focusRequest.restart()
@@ -91,6 +90,8 @@ Item {
                 arr.push({
                     name: e.name,
                     desc: e.comment || "",
+                    searchName: e.name.toLowerCase(),
+                    searchDescription: (e.comment || "").toLowerCase(),
                     icon: e.icon || "",
                     desktopId: e.id,
                     isCommand: false,
@@ -214,12 +215,8 @@ Item {
 
             for (var i = 0; i < launcher.apps.length; i++) {
                 var app = launcher.apps[i]
-                var nameLower = app.name.toLowerCase()
-                var q0 = q.length === 0
-                var qn = q0 || nameLower.indexOf(q) >= 0
-                var qd = q0 || (app.desc.length > 0 && app.desc.toLowerCase().indexOf(q) >= 0)
-                var qs = q0 || launcher.isSubsequence(q, nameLower)
-                if (!qn && !qd && !qs) continue
+                if (q && !app.searchName.includes(q) && !app.searchDescription.includes(q)
+                        && !launcher.isSubsequence(q, app.searchName)) continue
                 listModel.append({
                     name: app.name,
                     desc: app.desc,

@@ -80,7 +80,7 @@ Item {
 
     Process {
         id: clipProc
-        command: ["sh", "-c", "cliphist list"]
+        command: ["cliphist", "list"]
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: clipMgr.ingest(this.text)

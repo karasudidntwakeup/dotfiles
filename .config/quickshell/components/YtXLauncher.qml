@@ -57,7 +57,7 @@ Item {
     readonly property string cardTile: "ytx_card"
     // Muted take on the periwinkle token — text/borders follow via contrastColor.
     readonly property color cardColor: {
-        var base = rootRef ? (rootRef.qsLight ? (rootRef.pillColor(cardTile)) : rootRef.colorOf(cardTile)) : "#f3dfd1"
+        var base = rootRef ? rootRef.colorOf(cardTile) : "#f3dfd1"
         if (rootRef && rootRef.mixColor && rootRef.colorOf)
             base = rootRef.mixColor(base, rootRef.colorOf("surface_container_highest"), 0.2)
         return Qt.darker(base, 1.2)
@@ -69,6 +69,9 @@ Item {
     // Solid darkened selection bg: the old translucent-accent wash on the
     // pink card measured ~1.1:1 and red-on-pink text ~1.36:1 (unreadable).
     readonly property color selBg: Qt.darker(ytx.accent, 1.5)
+    readonly property color selectedTileColor: rootRef ? rootRef.mixColor(header, selBg, 0.28) : selBg
+    readonly property color selectedTitleColor: rootRef ? rootRef.readableColor(fg, selectedTileColor) : fg
+    readonly property color selectedChannelColor: rootRef ? rootRef.mutedInk(selectedTileColor, 0.65) : muted
     // Text/alpha helpers live on root (contrastColor/withAlpha).
     readonly property string fontFamily: uiFont
     readonly property string uiFont: rootRef && rootRef.uiFont ? rootRef.uiFont : "Geist"
@@ -76,7 +79,6 @@ Item {
     readonly property int bottomMargin: 18
     readonly property string homeDir: Quickshell.env("HOME")
     readonly property string thumbCache: homeDir + "/.cache/rofi-youtube"
-    property real thumbTicks: 0
     property var videos: []
     property bool initialized: false
     property bool homeLoaded: false
@@ -84,32 +86,44 @@ Item {
     property bool pendingHome: false
     property bool showingRecent: false
     readonly property bool showingHome: !ytx.showingRecent && !ytx.searching && ytx.activeQuery.length === 0
-    property var prefetched: ({
-    })
-    // Manifest of thumbnails a batch actually downloaded. Image URLs embed
-    // thumbTicks, so bumping it re-sources every thumbnail — only do that
-    // when files really changed, never on a no-op run.
-    readonly property string dlManifest: ytx.thumbCache + "/downloaded.log"
-    property bool dlArmed: false
+    property var thumbSources: ({})
+    property var thumbQueue: []
+    signal thumbResolved(string videoId, string url)
+
+    // Grid delegates request images as they are created. Batch requests from
+    // the same layout pass and keep one downloader per launcher.
+    function requestThumb(videoId) {
+        if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return ""
+        if (ytx.thumbSources[videoId] === undefined) {
+            ytx.thumbSources[videoId] = ""
+            ytx.thumbQueue.push(videoId)
+            Qt.callLater(ytx.fetchThumbs)
+        }
+        return ytx.thumbSources[videoId]
+    }
+
+    function fetchThumbs() {
+        if (thumbProc.running || !ytx.thumbQueue.length) return
+        thumbProc.command = ["sh", Quickshell.shellDir + "/scripts/ytx-thumbs.sh",
+            ytx.thumbCache].concat(ytx.thumbQueue)
+        ytx.thumbQueue = []
+        thumbProc.running = true
+    }
+
     Process {
         id: thumbProc
-        onExited: () => {
-            ytx.dlArmed = true
-            dlFile.reload()
+        stdout: SplitParser {
+            onRead: line => {
+                const videoId = line.slice(1)
+                const url = line[0] === "+" ? "file://" + ytx.thumbCache.split("/").map(encodeURIComponent).join("/")
+                    + "/" + videoId + ".jpg" : "https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg"
+                ytx.thumbSources[videoId] = url
+                ytx.thumbResolved(videoId, url)
+            }
         }
+        onExited: Qt.callLater(ytx.fetchThumbs)
     }
-    FileView {
-        id: dlFile
-        path: ytx.dlManifest
-        watchChanges: false
-        blockLoading: true
-        onLoaded: {
-            if (!ytx.dlArmed) return
-            ytx.dlArmed = false
-            if (String(dlFile.text()).trim().length > 0) ytx.thumbTicks++
-        }
-        onLoadFailed: (error) => {}
-    }
+
     Process {
         id: homeProc
         onExited: (exitCode, exitStatus) => {
@@ -138,30 +152,13 @@ Item {
                 "title": e.title || "",
                 "vid": e.id,
                 "url": e.url,
-                "channel": e.channel || "",
-                "thumb": ytx.thumbCache + "/" + e.id + ".jpg"
+                "channel": e.channel || ""
             });
         }
         ytx.videos = arr;
         if (ytx.active)
             ytx.filter(searchField.text);
-        ytx.prefetchThumbs(arr);
-    }
-    function prefetchThumbs(arr) {
-        if (!ytx.active || thumbProc.running) return
-        var downloads = [];
-        for (var i = 0; i < arr.length; i++) {
-            var v = arr[i];
-            if (ytx.prefetched[v.vid])
-                continue;
-            ytx.prefetched[v.vid] = true;
-            downloads.push("test -s '" + v.thumb + "' || { curl -sfL --max-time 10 " + "'https://i.ytimg.com/vi/" + v.vid + "/mqdefault.jpg' -o '" + v.thumb + ".part' && mv '" + v.thumb + ".part' '" + v.thumb + "' && echo '" + v.vid + "' >> '" + ytx.dlManifest + "'; }");
-        }
-        if (downloads.length === 0) {
-            return
-        }
-        thumbProc.command = ["bash", "-c", "mkdir -p '" + ytx.thumbCache + "'\n: > '" + ytx.dlManifest + "'\n" + downloads.join("\n")];
-        thumbProc.running = true;
+
     }
     function isSubsequence(sub, str) {
         var i = 0;
@@ -186,8 +183,7 @@ Item {
                 "title": v.title,
                 "vid": v.vid,
                 "url": v.url,
-                "channel": v.channel,
-                "thumb": v.thumb
+                "channel": v.channel
             });
         }
         grid.currentIndex = listModel.count > 0 ? 0 : -1;
@@ -242,7 +238,13 @@ Item {
         ytx.activeQuery = query;
         ytx.searchFailed = false;
         ytx.searching = true;
-        Quickshell.execDetached(["bash", Quickshell.shellDir + "/scripts/ytx-search.sh", query]);
+        ytx.startSearch()
+    }
+    function startSearch() {
+        if (!ytx.searching || searchProc.running) return
+        searchProc.query = ytx.activeQuery
+        searchProc.command = ["bash", Quickshell.shellDir + "/scripts/ytx-search.sh", searchProc.query, "--stdout"]
+        searchProc.running = true
     }
     function onSearchResults(obj) {
         if (!ytx.searching)
@@ -262,8 +264,7 @@ Item {
                 "title": r.title || "",
                 "vid": r.id,
                 "url": r.url,
-                "channel": r.channel || "",
-                "thumb": ytx.thumbCache + "/" + r.id + ".jpg"
+                "channel": r.channel || ""
             });
         }
         if (arr.length === 0) {
@@ -272,7 +273,7 @@ Item {
         }
         ytx.videos = arr;
         ytx.filter("");
-        ytx.prefetchThumbs(arr);
+
     }
     function showRecent() {
         searchField.text = "";
@@ -328,8 +329,7 @@ Item {
                 "title": r.title || "",
                 "vid": r.id,
                 "url": r.url,
-                "channel": r.channel || "",
-                "thumb": ytx.thumbCache + "/" + r.id + ".jpg"
+                "channel": r.channel || ""
             });
         }
         if (arr.length === 0) {
@@ -341,7 +341,7 @@ Item {
         if (JSON.stringify(ytx.videos) !== JSON.stringify(arr)) {
             ytx.videos = arr;
             ytx.filter(searchField.text);
-            ytx.prefetchThumbs(arr);
+
         }
     }
     onActiveChanged: {
@@ -355,33 +355,26 @@ Item {
             }
             focusRequest.restart();
         } else {
-            ytx.prefetched = ({});
             focusRequest.stop();
         }
     }
     ListModel {
         id: listModel
     }
-    FileView {
-        id: searchFile
-        path: ytx.homeDir + "/.cache/quickshell/ytx-results.json"
-        watchChanges: true
-        blockLoading: true
-        onFileChanged: searchFile.reload()
-        onLoaded: {
-            if (!ytx.searching)
-                return ;
-            try {
-                var obj = JSON.parse(String(searchFile.text()));
-                ytx.onSearchResults(obj);
-            } catch (err) {
-                console.log("[ytx] search parse error:", err);
-                ytx.searching = false;
+    Process {
+        id: searchProc
+        property string query: ""
+        stdout: SplitParser {
+            onRead: line => {
+                if (!ytx.searching || searchProc.query !== ytx.activeQuery) return
+                try { ytx.onSearchResults(JSON.parse(line)) }
+                catch (error) { ytx.onSearchResults(null) }
             }
         }
-        onLoadFailed: (error) => {
-            console.log("[ytx] search results load failed:", error);
-            ytx.searching = false;
+        onExited: {
+            if (!ytx.searching) return
+            if (searchProc.query === ytx.activeQuery) ytx.onSearchResults(null)
+            else Qt.callLater(ytx.startSearch)
         }
     }
     FileView {
@@ -778,16 +771,15 @@ Item {
                         required property string title
                         required property string vid
                         required property string channel
-                        required property string thumb
                         readonly property bool isSelected: grid.currentIndex === index
                         readonly property string remoteThumb: "https://i.ytimg.com/vi/" + vid + "/mqdefault.jpg"
-                        readonly property string localThumb: "file://" + thumb + "?v=" + vid + "&t=" + ytx.thumbTicks
-                        property bool localFail: false
-                        onVidChanged: cell.localFail = false
+                        property string thumbnailUrl: ""
+                        onVidChanged: thumbnailUrl = ytx.requestThumb(vid)
+                        Component.onCompleted: thumbnailUrl = ytx.requestThumb(vid)
                         Connections {
                             target: ytx
-                            function onThumbTicksChanged() {
-                                cell.localFail = false
+                            function onThumbResolved(videoId, url) {
+                                if (cell.vid === videoId) cell.thumbnailUrl = url
                             }
                         }
 
@@ -796,7 +788,7 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             radius: 10
-                            color: isSelected ? rootRef.withAlpha(ytx.selBg, 0.28) : "transparent"
+                            color: isSelected ? ytx.selectedTileColor : "transparent"
                             border.width: isSelected ? 2 : 0
                             border.color: ytx.selBg
                             Behavior on color {
@@ -821,7 +813,7 @@ Item {
                                 Image {
                                     id: thumbImg
                                     anchors.fill: parent
-                                    source: cell.localFail ? cell.remoteThumb : cell.localThumb
+                                    source: cell.thumbnailUrl
                                     sourceSize: Qt.size(ytx.thumbWidth * 2, ytx.thumbHeight * 2)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
@@ -836,8 +828,8 @@ Item {
                                     Behavior on rotation { Anim { type: Anim.BouncyFast; easing.overshoot: 2.5 } }
                                     transformOrigin: Item.Center
                                     onStatusChanged: {
-                                        if (thumbImg.status === Image.Error && !cell.localFail)
-                                            cell.localFail = true;
+                                        if (thumbImg.status === Image.Error && cell.thumbnailUrl.startsWith("file:"))
+                                            cell.thumbnailUrl = cell.remoteThumb
                                     }
                                 }
                                 Rectangle {
@@ -859,11 +851,8 @@ Item {
                                     maximumLineCount: 2
                                     font.family: ytx.uiFont
                                     font.pixelSize: ytx.fontSize - 1
-                                    // NOTE: the title sits on the card (or a
-                                    // translucent wash of it), never on solid
-                                    // selBg, so it uses card-based fg.
                                     font.weight: isSelected ? Font.DemiBold : Font.Medium
-                                    color: ytx.fg
+                                    color: isSelected ? ytx.selectedTitleColor : ytx.fg
                                     lineHeight: 1.2
                                 }
                                 Text {
@@ -875,7 +864,7 @@ Item {
                                     verticalAlignment: Text.AlignVCenter
                                     font.family: ytx.uiFont
                                     font.pixelSize: Math.max(9, ytx.fontSize - 3)
-                                    color: isSelected ? rootRef.withAlpha(ytx.fg, 0.85) : rootRef.withAlpha(ytx.fg, 0.75)
+                                    color: isSelected ? ytx.selectedChannelColor : ytx.muted
                                 }
                             }
                         }

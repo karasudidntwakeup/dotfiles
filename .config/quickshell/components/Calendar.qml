@@ -29,11 +29,12 @@ PanelWindow {
 
     // Same shading as the bar pills: soft tint instead of saturated red.
     readonly property color calColor: rootRef
-        ? (rootRef.tonalPillColor ? rootRef.tonalPillColor(rootRef.pillColor("tertiary_container")) : rootRef.colorOf("tertiary_container"))
+        ? (rootRef.tonalPillColor ? rootRef.tonalPillColor(rootRef.barColor("tertiary_container")) : rootRef.colorOf("tertiary_container"))
         : Qt.rgba(0.08, 0.08, 0.08, 0.85)
     readonly property color popupFg: rootRef
         ? rootRef.contrastColor(calColor)
         : "#ffffff"
+    readonly property color mutedFg: rootRef ? rootRef.mutedInk(calColor) : "#b1b1bb"
 
     readonly property color accentCol: rootRef
         ? rootRef.readableColor(rootRef.primary, calColor)
@@ -56,7 +57,7 @@ PanelWindow {
     // Real events: ~/.local/state/omarchy/calendar-events.json, version 1.
     property var realEvents: ({})
     property string eventsSyncInfo: ""
-    property date nowTick: new Date()
+    readonly property date nowTick: rootRef ? rootRef.currentMinute : new Date()
     readonly property string todayKey: {
         var n = calPopup.nowTick
         return calPopup.dateKey(n.getFullYear(), n.getMonth(), n.getDate())
@@ -141,13 +142,6 @@ PanelWindow {
         onLoaded: calPopup.applyRealEvents(text())
         onLoadFailed: calPopup.applyRealEvents("")
         onFileChanged: realEventsFile.reload()
-    }
-
-    Timer {
-        interval: 60000
-        running: true
-        repeat: true
-        onTriggered: calPopup.nowTick = new Date()
     }
 
     Component.onCompleted: {
@@ -739,8 +733,7 @@ PanelWindow {
                                 var cd = calPopup.nextCountdownToday()
                                 return "·  " + (cd ? s + "  ·  " + cd : s)
                             }
-                            color: calPopup.popupFg
-                            opacity: 0.62
+                            color: calPopup.mutedFg
                             font.family: rootRef.uiFont
                             font.pixelSize: rootRef.fontSize - 1
                             font.weight: Font.Medium
@@ -812,8 +805,7 @@ PanelWindow {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     text: "W"
-                    color: wToggleHover.containsMouse ? calPopup.accentCol : calPopup.popupFg
-                    opacity: wToggleHover.containsMouse ? 1.0 : 0.45
+                    color: wToggleHover.containsMouse ? calPopup.accentCol : calPopup.mutedFg
                     font.family: rootRef.uiFont
                     font.pixelSize: rootRef.fontSize - 2
                     font.weight: Font.Bold
@@ -836,11 +828,10 @@ PanelWindow {
                         width: (calPopupBody.width - 24 - 36) / 7
                         horizontalAlignment: Text.AlignHCenter
                         text: modelData
-                        color: calPopup.popupFg
+                        color: calPopup.mutedFg
                         font.family: rootRef.uiFont
                         font.pixelSize: rootRef.fontSize - 2
                         font.weight: Font.Bold
-                        opacity: 0.6
                     }
                 }
             }
@@ -872,8 +863,7 @@ PanelWindow {
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             text: calPopup.rowWeekNumber(index)
-                            color: calPopup.popupFg
-                            opacity: 0.4
+                            color: calPopup.mutedFg
                             font.family: rootRef.uiFont
                             font.pixelSize: rootRef.fontSize - 2
                         }
@@ -907,6 +897,7 @@ PanelWindow {
                             height: calPopup.dayCellHeight
 
                             Rectangle {
+                                id: dayTile
                                 anchors.fill: parent
                                 anchors.margins: 2
                                 radius: 10
@@ -915,15 +906,20 @@ PanelWindow {
                                 color: isSelected
                                     ? calPopup.accentCol
                                     : dayHover.containsMouse
-                                        ? rootRef.withAlpha(calPopup.popupFg, 0.18)
-                                        : isToday ? (rootRef ? rootRef.withAlpha(calPopup.accentCol, 0.35) : "transparent") : "transparent"
+                                        ? rootRef.mixColor(calPopup.calColor, calPopup.popupFg, 0.18)
+                                        : isToday && rootRef ? rootRef.mixColor(calPopup.calColor, calPopup.accentCol, 0.35) : "transparent"
 
                                 Text {
                                     anchors.centerIn: parent
                                     anchors.verticalCenterOffset: dots.length > 0 ? -3 : 0
                                     text: day
-                                    color: isSelected ? calPopup.accentFg : calPopup.popupFg
-                                    opacity: inMonth ? 1.0 : 0.35
+                                    color: {
+                                        if (isSelected) return calPopup.accentFg
+                                        if (!rootRef) return calPopup.popupFg
+                                        const background = dayTile.color.a > 0 ? dayTile.color : calPopup.calColor
+                                        return inMonth ? rootRef.readableColor(calPopup.popupFg, background)
+                                            : rootRef.mutedInk(background)
+                                    }
                                     font.family: rootRef.uiFont
                                     font.pixelSize: rootRef.fontSize
                                     font.weight: isToday || isSelected ? Font.Bold : Font.Normal
@@ -967,8 +963,7 @@ PanelWindow {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: calPopup.eventsSyncInfo
-                color: calPopup.popupFg
-                opacity: 0.5
+                color: calPopup.mutedFg
                 font.family: rootRef.uiFont
                 font.pixelSize: rootRef.fontSize - 2
                 horizontalAlignment: Text.AlignHCenter
@@ -993,7 +988,6 @@ PanelWindow {
                         readonly property real startMs: modelData.allDay ? NaN : Date.parse(modelData.start)
                         Layout.fillWidth: true
                         Layout.preferredHeight: 24
-                        opacity: phase === "past" ? 0.45 : 1.0
 
                         MouseArea {
                             anchors.fill: parent
@@ -1016,8 +1010,8 @@ PanelWindow {
                             Text {
                                 Layout.preferredWidth: 44
                                 text: modelData.allDay ? "all day" : calPopup.fmtClock(modelData.start)
-                                color: phase === "now" ? calPopup.accentCol : calPopup.popupFg
-                                opacity: modelData.allDay ? 0.6 : 1.0
+                                color: phase === "now" ? calPopup.accentCol
+                                    : phase === "past" || modelData.allDay ? calPopup.mutedFg : calPopup.popupFg
                                 font.family: rootRef.uiFont
                                 font.pixelSize: rootRef.fontSize - 2
                                 font.weight: phase === "now" ? Font.Bold : Font.Normal
@@ -1034,7 +1028,8 @@ PanelWindow {
                                         return t + " · " + Math.ceil(left / 60000) + "min left"
                                     return t
                                 }
-                                color: phase === "now" ? calPopup.accentCol : calPopup.popupFg
+                                color: phase === "now" ? calPopup.accentCol
+                                    : phase === "past" ? calPopup.mutedFg : calPopup.popupFg
                                 font.family: rootRef.uiFont
                                 font.pixelSize: rootRef.fontSize - 1
                                 font.weight: phase === "now" ? Font.Bold : Font.Normal
@@ -1045,8 +1040,7 @@ PanelWindow {
                             Text {
                                 visible: !modelData.allDay && phase === "later" && !isNaN(startMs) && startMs >= calPopup.nowTick.getTime()
                                 text: calPopup.formatCountdown(startMs - calPopup.nowTick.getTime())
-                                color: calPopup.popupFg
-                                opacity: 0.6
+                                color: calPopup.mutedFg
                                 font.family: rootRef.uiFont
                                 font.pixelSize: rootRef.fontSize - 2
                                 verticalAlignment: Text.AlignVCenter

@@ -1,17 +1,14 @@
-if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
+# Powerlevel10k instant prompt belongs before code that may produce output.
+typeset -i _zshrc_terminal=0
+[[ -t 0 && -t 1 ]] && _zshrc_terminal=1
+if (( _zshrc_terminal )) &&
+   [[ -r "$HOME/github/powerlevel10k/powerlevel10k.zsh-theme" &&
+      -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 fi
 
-# Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
-# Initialization code that may require console input (password prompts, [y/n]
-# confirmations, etc.) must go above this block; everything else may go below.
-# ── Prompt (plain zsh) ───────────────────────
-source ~/github/powerlevel10k/powerlevel10k.zsh-theme
 export NO_AT_BRIDGE=1
-setopt extended_glob
-# Enable colors and change prompt:
-setopt COMBINING_CHARS
-# custom colors
+setopt extended_glob combining_chars
 
 
 ################ 
@@ -39,15 +36,16 @@ bindkey "^[[1;9C" end-of-line       # cmd+→
 #
 bindkey '^K' kill-line
 #
-autoload -U up-line-or-beginning-search
-autoload -U down-line-or-beginning-search
-autoload -U compinit
-# Cache completions: only rebuild dump once a day, else use cache (faster startup)
-if [[ -n ${ZDOTDIR:-$HOME}/.zcompdump(#qN.mh+24) ]]; then
-  compinit -d ${ZDOTDIR:-$HOME}/.zcompdump
-else
-  compinit -C -d ${ZDOTDIR:-$HOME}/.zcompdump
-fi
+autoload -Uz up-line-or-beginning-search down-line-or-beginning-search compinit
+() {
+  local dump=${ZDOTDIR:-$HOME}/.zcompdump
+  # compinit can reuse an unchanged dump without updating its timestamp.
+  if [[ -s $dump && -z ${dump}(#qN.mh+24) ]]; then
+    compinit -C -d "$dump"
+  elif compinit -d "$dump" && [[ -s $dump ]]; then
+    command touch -m -- "$dump"
+  fi
+}
 zle -N up-line-or-beginning-search
 zle -N down-line-or-beginning-search
 ##
@@ -69,7 +67,6 @@ export EDITOR=nvim
 typeset -U path PATH
 path+=("$HOME/.npm-global/bin" /sbin /usr/sbin /usr/local/sbin "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/go/bin")
 export PATH
-export OLLAMA_NOPRUNE=true
 export XDG_SESSION_TYPE=wayland
 export SDL_VIDEODRIVER=wayland
 export QT_QPA_PLATFORM=wayland
@@ -205,12 +202,18 @@ path=("$PNPM_HOME/bin" "$PNPM_HOME" "${path[@]}")
 # opencode
 export PATH=/home/karasu/.opencode/bin:$PATH
 
-# To customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
-[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
+# Load the prompt layout and icons before initializing the theme.
+if (( _zshrc_terminal )) && [[ -r "$HOME/github/powerlevel10k/powerlevel10k.zsh-theme" ]]; then
+  [[ ! -r ~/.p10k.zsh ]] || source ~/.p10k.zsh
+  source "$HOME/github/powerlevel10k/powerlevel10k.zsh-theme"
+else
+  PROMPT='%F{cyan}%~%f %(?.%F{magenta}.%F{red})❯%f '
+fi
 
-. "$HOME/.atuin/bin/env"
-
-eval "$(atuin init zsh)"
+[[ ! -r "$HOME/.atuin/bin/env" ]] || source "$HOME/.atuin/bin/env"
+if (( $+commands[atuin] )); then
+  eval "$(atuin init zsh)"
+fi
 
 # restore normal up-arrow history (skip atuin's up-arrow takeover)
 bindkey '^[[A' up-line-or-beginning-search
@@ -226,6 +229,26 @@ bindkey '\e[6^'   __nop    # ctrl+pagedown (rxvt)
 
 # convert a single video to best-quality a www live wallpaper
 alias mp4towall='~/.local/bin/mp4towall'
+
+# Let the terminal animate the cursor while ZLE is editing a command.
+if (( _zshrc_terminal )) && [[ ${ZSH_CURSOR_ANIMATION:-1} != 0 ]]; then
+  case $TERM in
+    xterm*|foot*|screen*|tmux*|kitty*|alacritty*|wezterm*|rxvt*)
+      autoload -Uz add-zle-hook-widget
+      _zshrc_edit_cursor() {
+        case $KEYMAP in
+          vicmd|visual) printf '\e[1 q' ;;
+          *)            printf '\e[5 q' ;;
+        esac
+      }
+      _zshrc_reset_cursor() { printf '\e[0 q' }
+      add-zle-hook-widget line-init _zshrc_edit_cursor
+      add-zle-hook-widget keymap-select _zshrc_edit_cursor
+      add-zle-hook-widget line-finish _zshrc_reset_cursor
+      ;;
+  esac
+fi
+unset _zshrc_terminal
 
 if [[ -r ~/github/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
   source ~/github/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh

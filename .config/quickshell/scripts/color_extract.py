@@ -16,7 +16,7 @@ import sys
 import json
 import hashlib
 import colorsys
-import time
+import tempfile
 
 try:
     from PIL import Image
@@ -33,8 +33,7 @@ BUCKETS = [
     ("Pink",     (300, 345)),
 ]
 
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".avif",
-             ".JPG", ".JPEG", ".PNG", ".WEBP", ".GIF", ".BMP", ".HEIC", ".AVIF"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".avif"}
 
 THUMB_HEIGHT = 420
 # Hard cap so a huge first run doesn't block the shell; large dirs are
@@ -78,77 +77,38 @@ def bucket_from_hex(hexcolor):
         return None
 
 
-def dominant_color(path):
-    if Image is None:
-        return (128, 128, 128)
-    try:
-        with Image.open(path) as im:
-            im = im.convert("RGB")
-            im.thumbnail((200, 200))
-            im = im.quantize(colors=16, method=Image.MEDIANCUT)
-            palette = im.getpalette()
-            counts = sorted(im.getcolors(), reverse=True)
-            best = None
-            best_score = -1
-            for count, idx in counts[:6]:
-                r, g, b = palette[idx * 3], palette[idx * 3 + 1], palette[idx * 3 + 2]
-                if count > best_score:
-                    best_score = count
-                    best = (r, g, b)
-            return best or (128, 128, 128)
-    except Exception:
-        return (128, 128, 128)
+def ranked_colors(image, size, count):
+    sample = image.copy()
+    sample.thumbnail((size, size))
+    indexed = sample.quantize(colors=count, method=Image.MEDIANCUT)
+    palette = indexed.getpalette()
+    return [tuple(palette[index * 3:index * 3 + 3])
+            for _, index in sorted(indexed.getcolors(), reverse=True)]
 
 
-def color_palette(path, limit=6):
-    """Return up to `limit` distinct hex colors (top palette swabs)."""
-    if Image is None:
-        return []
-    out = []
+def process_image(path, thumb_path):
+    """Decode the first frame once for both palette samples and the thumbnail."""
+    dominant, swatches = (128, 128, 128), []
     try:
-        with Image.open(path) as im:
-            im = im.convert("RGB")
-            im.thumbnail((120, 120))
-            im = im.quantize(colors=10, method=Image.MEDIANCUT)
-            palette = im.getpalette()
-            counts = sorted(im.getcolors(), reverse=True)
+        if Image is None:
+            return dominant, swatches, path
+        with Image.open(path) as source:
+            image = source.convert("RGB")
+        dominant = ranked_colors(image, 200, 16)[0]
         seen = set()
-        for count, idx in counts:
-            r, g, b = palette[idx * 3], palette[idx * 3 + 1], palette[idx * 3 + 2]
-            if (r < 20 and g < 20 and b < 20) or (r > 235 and g > 235 and b > 235):
-                continue
-            key = "{}:{}:{}".format(r // 16, g // 16, b // 16)
-            if key in seen:
+        for rgb in ranked_colors(image, 120, 10):
+            key = tuple(channel // 16 for channel in rgb)
+            if max(rgb) < 20 or min(rgb) > 235 or key in seen:
                 continue
             seen.add(key)
-            out.append("#{:02x}{:02x}{:02x}".format(r, g, b))
-            if len(out) >= limit:
+            swatches.append("#{:02x}{:02x}{:02x}".format(*rgb))
+            if len(swatches) == 6:
                 break
-    except Exception:
-        pass
-    return out
-
-
-def make_thumbnail(src, dst):
-    if Image is None:
-        return False
-    try:
-        with Image.open(src) as im:
-            im = im.convert("RGB")
-            im.thumbnail((10000, THUMB_HEIGHT))
-            im.save(dst, "JPEG", quality=82)
-            return True
-    except Exception:
-        return False
-
-
-def file_sig(path):
-    """Return a signature that changes when a file is created/edited."""
-    try:
-        st = os.stat(path)
-        return "{}:{}:{}".format(st.st_size, st.st_mtime_ns, st.st_ino)
-    except Exception:
-        return ""
+        image.thumbnail((10000, THUMB_HEIGHT))
+        image.save(thumb_path, "JPEG", quality=82)
+        return dominant, swatches, thumb_path
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return dominant, swatches, path
 
 
 def load_cache(cache_dir):
@@ -162,13 +122,22 @@ def load_cache(cache_dir):
     return {}
 
 
-def save_cache(cache_dir, cache):
-    path = os.path.join(cache_dir, "wallpaper-cache.json")
+def write_json(path, data):
+    content = json.dumps(data)
     try:
-        with open(path, "w") as f:
-            json.dump(cache, f)
-    except Exception:
+        with open(path) as existing:
+            if existing.read() == content:
+                return
+    except FileNotFoundError:
         pass
+    tmp = tempfile.NamedTemporaryFile("w", dir=os.path.dirname(path), delete=False)
+    try:
+        with tmp:
+            tmp.write(content)
+        os.replace(tmp.name, path)
+    finally:
+        if os.path.exists(tmp.name):
+            os.unlink(tmp.name)
 
 
 def main():
@@ -184,65 +153,54 @@ def main():
 
     cache = load_cache(cache_dir)
 
-    # Collect candidate files, track current files for pruning.
     files = []
-    # Newest-first so a newly added photo is indexed on the very next run
-    # instead of waiting behind hundreds of alphabetically-earlier files
-    # (CHUNK_MAX budgets each run; CJK names sort last in unicode order).
-    def _mtime(name):
-        try:
-            return os.stat(os.path.join(src_dir, name)).st_mtime
-        except Exception:
-            return 0
     try:
-        names = sorted(os.listdir(src_dir), key=_mtime, reverse=True)
-    except Exception:
-        names = []
-    for name in names:
-        path = os.path.join(src_dir, name)
-        if os.path.isfile(path) and os.path.splitext(name)[1] in IMAGE_EXT:
-            files.append((name, path))
+        with os.scandir(src_dir) as directory:
+            for entry in directory:
+                if os.path.splitext(entry.name)[1].lower() not in IMAGE_EXT:
+                    continue
+                try:
+                    if entry.is_file():
+                        files.append((entry.name, entry.path, entry.stat()))
+                except FileNotFoundError:
+                    continue
+    except FileNotFoundError:
+        pass
+    files.sort(key=lambda entry: entry[2].st_mtime, reverse=True)
 
     cur_names = set()
     processed = 0
     items = []
 
-    for name, path in files:
+    pending = False
+    for name, path, stat in files:
         cur_names.add(name)
-        sig = file_sig(path)
+        sig = f"{stat.st_size}:{stat.st_mtime_ns}:{stat.st_ino}"
         cached = cache.get(name)
 
         # Reuse cached result if the file is unchanged and the thumb exists.
-        if cached and cached.get("sig") == sig and \
+        if cached and cached.get("filePath") == path and cached.get("sig") == sig and \
            os.path.isfile(cached.get("thumbPath", "")):
             rb = bucket_from_hex(cached.get("hex", ""))
             if rb:
                 cached["bucket"] = rb
+            cached["mtime"] = stat.st_mtime
             items.append(cached)
             continue
 
         if processed >= CHUNK_MAX:
+            pending = True
             # Reached this run's budget; carry remaining names forward from
             # cache when available (they'll be resolved next run).
             if cached:
                 items.append(cached)
             continue
 
-        r, g, b = dominant_color(path)
-        bucket = bucket_from_rgb(r, g, b)
-        hexcolor = "#{:02x}{:02x}{:02x}".format(r, g, b)
-
         digest = hashlib.md5(name.encode("utf-8")).hexdigest()[:12]
-        thumb_name = "thumb_" + digest + ".jpg"
-        thumb_path = os.path.join(thumb_dir, thumb_name)
-        # A changed image needs a fresh thumbnail even when its name is unchanged.
-        if not make_thumbnail(path, thumb_path) and os.path.exists(thumb_path):
-            os.unlink(thumb_path)
-        # Fall back to the original file if a thumbnail can't be generated
-        # (e.g. HEIC / corrupt files). Using the existing source path also
-        # stops these from being reprocessed every run.
-        if not os.path.isfile(thumb_path):
-            thumb_path = path
+        thumbnail = os.path.join(thumb_dir, "thumb_" + digest + ".jpg")
+        rgb, palette, thumb_path = process_image(path, thumbnail)
+        bucket = bucket_from_rgb(*rgb)
+        hexcolor = "#{:02x}{:02x}{:02x}".format(*rgb)
 
         entry = {
             "fileName": name,
@@ -250,9 +208,9 @@ def main():
             "thumbUrl": "file://" + thumb_path,
             "thumbPath": thumb_path,
             "hex": hexcolor,
-            "colors": color_palette(path),
+            "colors": palette,
             "bucket": bucket,
-            "mtime": os.stat(path).st_mtime,
+            "mtime": stat.st_mtime,
             "sig": sig,
         }
         cache[name] = entry
@@ -264,36 +222,12 @@ def main():
         if old not in cur_names:
             del cache[old]
 
-    save_cache(cache_dir, cache)
-
-    # Order by most recently modified first (new/changed wallpapers surface
-    # at the top of the picker). Also backfill mtime for cache-reused entries.
-    def mtime_of(item):
-        try:
-            st = os.stat(item["filePath"])
-            item["mtime"] = st.st_mtime
-            return st.st_mtime
-        except Exception:
-            return 0.0
-
-    items.sort(key=mtime_of, reverse=True)
-    manifest = {
+    write_json(os.path.join(cache_dir, "wallpaper-cache.json"), cache)
+    write_json(os.path.join(cache_dir, "wallpaper-list.json"), {
         "srcDir": src_dir,
-        "done": processed == 0 or processed < CHUNK_MAX,
+        "done": not pending,
         "items": items,
-    }
-
-    out_path = os.path.join(cache_dir, "wallpaper-list.json")
-    out_tmp = out_path + ".tmp"
-
-    try:
-        with open(out_tmp, "w") as f:
-            json.dump(manifest, f)
-        # Atomic rename never exposes a truncated file to readers.
-        os.replace(out_tmp, out_path)
-    except Exception as e:
-        print(json.dumps({"error": str(e)}))
-        sys.exit(1)
+    })
 
     print(json.dumps({"processed": processed, "total": len(files)}))
 
