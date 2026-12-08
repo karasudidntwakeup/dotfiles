@@ -1,0 +1,33 @@
+/* Dark palette for the browser UI and custom site styles. */
+:root {
+  --background: #1f2128;
+  --surface: #1f2128;
+  --surface_container_lowest: #191b22;
+  --surface_container_low: #282b35;
+  --surface_container: #303540;
+  --surface_container_high: #383e4c;
+  --surface_container_highest: #424956;
+  --surface_bright: #424956;
+  --on_surface: #ebefff;
+  --on_surface_variant: #bbc8e8;
+  --outline: #a0acc3;
+  --outline_variant: #8490a6;
+  --primary: #9fd4ff;
+  --on_primary: #172534;
+  --primary_container: #243f57;
+  --on_primary_container: #d7edff;
+  --primary_fixed: #84c6fc;
+  --primary_fixed_dim: #b8dfff;
+  --error: #ffa9c3;
+  --on_error: #351521;
+  --green: #aedb7a;
+  --secondary: #aedb7a;
+  --secondary_container: #303f25;
+  --tertiary: #ecc48d;
+  --tertiary_container: #ffa9c3;
+  --lavender: #d9b6f0;
+  --inverse_surface: #ebefff;
+  --inverse_on_surface: #24262e;
+  --inverse_primary: #174e82;
+  --scrim: #000000;
+}

@@ -1,0 +1,5 @@
+@import url("light-colors.css") (prefers-color-scheme: light) and (forced-colors: none);
+@import url("dark-colors.css") (prefers-color-scheme: dark) and (forced-colors: none);
+@import url("blank.css") (forced-colors: none);
+@import url("websites/github.css") (prefers-color-scheme: dark) and (forced-colors: none);
+@import url("websites/youtube.css") (forced-colors: none);

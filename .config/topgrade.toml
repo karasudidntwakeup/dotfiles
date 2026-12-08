@@ -4,10 +4,7 @@
 
 [misc]
 # Installed via AUR (topgrade-bin), so pacman/yay owns updates.
-# This kills the flaky "Checking target-arch / current / latest" self-update step
-# (Reqwest timeouts + false "up-to-date") and lets the System step handle it.
-no_self_update = true
-disable = ["hyprpm", "stack", "tmux"]
+disable = ["self_update", "hyprpm", "stack", "tmux"]
 run_in_tmux = false
 notify_end = "on_failure"
 sudo_command = "doas"

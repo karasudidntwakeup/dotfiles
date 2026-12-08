@@ -1,0 +1,12 @@
+@-moz-document domain("duckduckgo.com") {
+  body, .site-wrapper {
+    background-color: #1f1c2b !important;
+    color: #61e2ff !important;
+  }
+  .header-wrap {
+    background-color: #322f47 !important;
+  }
+  a, .result__title a {
+    color: #61e2ff !important;
+  }
+}

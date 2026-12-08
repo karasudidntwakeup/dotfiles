@@ -1,0 +1,25 @@
+/* Light palette for the browser UI and custom site styles. */
+:root {
+  --background: #fafbff;
+  --surface: #fafbff;
+  --surface_container_lowest: #ffffff;
+  --surface_container_low: #f0f3fa;
+  --surface_container: #e8ecf5;
+  --surface_container_high: #e1e6f0;
+  --surface_container_highest: #d9e0ed;
+  --on_surface: #202633;
+  --on_surface_variant: #404b61;
+  --outline: #505d73;
+  --outline_variant: #7a879d;
+  --primary: #174e82;
+  --on_primary: #ffffff;
+  --primary_container: #d4e7fc;
+  --on_primary_container: #173a59;
+  --error: #9c2149;
+  --on_error: #ffffff;
+  --green: #355a12;
+  --inverse_surface: #303746;
+  --inverse_on_surface: #f5f7ff;
+  --inverse_primary: #9fd4ff;
+  --scrim: #000000;
+}

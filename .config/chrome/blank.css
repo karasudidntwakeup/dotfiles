@@ -1,0 +1,114 @@
+@-moz-document url(about:blank), url(about:newtab), url(about:home) {
+  html, body {
+    background-color: var(--surface) !important;
+    color: var(--on_surface) !important;
+  }
+  :root {
+    --newtab-background-color: var(--surface) !important;
+    --newtab-background-color-secondary: var(--surface_container_low) !important;
+    --newtab-background-card: var(--surface_container) !important;
+    --newtab-element-hover-color: var(--surface_container) !important;
+    --newtab-element-active-color: var(--surface_container_highest) !important;
+    --newtab-text-primary-color: var(--on_surface) !important;
+    --newtab-text-secondary-color: var(--on_surface_variant) !important;
+    --newtab-contextual-text-primary-color: var(--on_surface) !important;
+    --newtab-contextual-text-secondary-color: var(--on_surface_variant) !important;
+    --newtab-primary-action-background: var(--primary) !important;
+    --newtab-primary-element-text-color: var(--on_primary) !important;
+    --newtab-contextmenu-background-color: var(--surface_container) !important;
+    --newtab-contextmenu-button-color: var(--on_surface_variant) !important;
+    --newtab-border-color: var(--outline_variant) !important;
+    --newtab-tile-radius: 10px !important;
+    --newtab-tile-size: 46px !important;
+    --newtab-card-radius: 10px !important;
+    --newtab-inner-card-radius: 8px !important;
+    --newtab-shortcut-customize-icon-color: var(--on_surface_variant) !important;
+  }
+
+  .logo,
+  .wordmark,
+  #newtab-logo {
+    display: none !important;
+  }
+
+  .search-wrapper .search-handoff-button {
+    background-color: var(--surface_container) !important;
+    border: 1px solid var(--outline_variant) !important;
+    color: var(--on_surface) !important;
+  }
+
+  .top-sites-list,
+  #shortcuts-view {
+    justify-content: center !important;
+  }
+
+  .top-site-outer {
+    border-radius: 10px !important;
+  }
+
+  .top-site-outer .tile {
+    border-radius: 10px !important;
+    background-color: var(--surface_container) !important;
+    box-shadow: none !important;
+  }
+
+  .top-site-outer:is(:hover, :focus-within) .tile {
+    background-color: var(--surface_container_high) !important;
+  }
+
+  .top-site-outer :is(.top-site-button, .context-menu-button):focus-visible,
+  .search-wrapper .search-handoff-button:focus-visible,
+  #newtab-customize-button:focus-visible {
+    outline: 2px solid var(--primary) !important;
+    outline-offset: 2px !important;
+  }
+
+  /* Give transparent favicons a neutral backdrop while preserving their artwork. */
+  .top-site-outer:not(.search-shortcut) .icon-wrapper:has(> .top-site-icon) {
+    background-color: #767676 !important;
+  }
+
+  .top-site-outer .tile .letter-fallback,
+  .top-site-outer .tile .default-icon[data-fallback]:not([data-fallback=""]) {
+    background-color: var(--primary) !important;
+    color: var(--on_primary) !important;
+  }
+
+  .top-site-outer.add-button .tile .icon-wrapper,
+  .top-site-outer .icon-pin-small,
+  .top-site-outer .title .search-topsite {
+    -moz-context-properties: fill;
+    fill: var(--primary) !important;
+  }
+
+  .top-site-outer .context-menu-button {
+    background-color: var(--surface_container) !important;
+    fill: var(--on_surface) !important;
+  }
+
+  .top-site-outer .context-menu-button:is(:hover, :focus-visible, :active) {
+    background-color: var(--surface_container_highest) !important;
+  }
+
+  .top-site-outer .title {
+    color: var(--on_surface_variant) !important;
+  }
+
+  .top-site-outer:is(:hover, :focus-within) .title {
+    color: var(--on_surface) !important;
+  }
+
+  #newtab-customize-button {
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  #newtab-customize-button:hover {
+    background-color: var(--surface_container) !important;
+  }
+
+  .spacer,
+  .top-sites {
+    background: transparent !important;
+  }
+}
