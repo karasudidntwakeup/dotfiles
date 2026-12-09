@@ -1131,6 +1131,7 @@ ShellRoot {
             Canvas {
                 id: wifiIcon
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: -1
                 width: 22
                 height: 22
                 antialiasing: true
@@ -1901,6 +1902,7 @@ ShellRoot {
 
                                 implicitWidth: 22
                                 implicitHeight: 12
+                                transform: Translate { y: -1 }
 
                                 Rectangle {
                                     id: batteryBody
@@ -1983,6 +1985,7 @@ ShellRoot {
                             Canvas {
                                 id: timeIcon
                                 anchors.verticalCenter: parent.verticalCenter
+                                anchors.verticalCenterOffset: -1
                                 width: 16
                                 height: 16
                                 antialiasing: true
@@ -2038,6 +2041,7 @@ ShellRoot {
                             Canvas {
                                 id: dateIcon
                                 anchors.verticalCenter: parent.verticalCenter
+                                anchors.verticalCenterOffset: -1
                                 width: 14
                                 height: 14
                                 antialiasing: true
