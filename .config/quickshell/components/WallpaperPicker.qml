@@ -203,8 +203,8 @@ Item {
     readonly property var transitionModel: [
         { name: "fade", label: "Fade", hint: "smooth crossfade" },
         { name: "fade-fast", label: "Fade fast", hint: "quick 0.4s blend" },
-        { name: "fade-slow", label: "Fade slow", hint: "cinematic 2.2s blend" },
-        { name: "simple", label: "Simple", hint: "instant blend" },
+        { name: "fade-slow", label: "Fade slow", hint: "cinematic 1.5s blend" },
+        { name: "simple", label: "Simple", hint: "quick blend" },
         { name: "wipe", label: "Wipe", hint: "angled sweep" },
         { name: "wipe-h", label: "Wipe H", hint: "horizontal sweep" },
         { name: "wipe-v", label: "Wipe V", hint: "vertical sweep" },
@@ -488,14 +488,12 @@ Item {
                         Behavior on opacity { Anim { type: Anim.DefaultEffects } }
                     }
 
-                    // Apply flash: selecting a card blinks white while the
-                    // real QS transition fires behind. No Behavior —
-                    // snaps with isApplying, zero animation cost.
                     Rectangle {
                         anchors.fill: parent
                         radius: window.cornerRadius
                         color: "white"
-                        opacity: (window.isApplying && isCurrent) ? 0.28 : 0.0
+                        opacity: (window.isApplying && isCurrent) ? 0.16 : 0.0
+                        Behavior on opacity { Anim { type: Anim.FastEffects } }
                     }
                 }
             }

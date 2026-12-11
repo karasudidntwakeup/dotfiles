@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
@@ -8,7 +10,6 @@ import QtQuick
 // crossfades/slides/scales the new image in.
 //
 // transition.txt names mirror WallpaperPicker.transitionModel.
-// Durations mirror wallpaper_apply.sh so the picker labels stay truthful.
 // Wave/ripple sine displacement is approximated as a directional reveal +
 // fade (a true GPU wave would need a ShaderEffect pass).
 PanelWindow {
@@ -26,32 +27,27 @@ PanelWindow {
     color: "black"
 
     readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/quickshell/wallpaper"
+    readonly property size wallpaperSize: Qt.size(Math.ceil(bg.width * bg.devicePixelRatio),
+                                                  Math.ceil(bg.height * bg.devicePixelRatio))
 
     property string requestedSource: ""
     property string requestedEffect: "fade"
     property WallpaperLayer currentLayer: layerA
     readonly property WallpaperLayer incomingLayer: currentLayer === layerA ? layerB : layerA
 
-    // Transition state for the incoming front image.
-    property string fx: "fade"
-    property int fxDur: 600
-    property real frontOp: 0
-    property real frontX: 0
-    property real frontY: 0
-    property real frontScale: 1
+    property int transitionDuration: 0
 
     function isGif(p) {
         return String(p || "").toLowerCase().split(/[?#]/)[0].endsWith(".gif")
     }
 
-    // Duration table mirrors wallpaper_apply.sh TRANSITION_PRESET map.
     function durFor(name) {
         switch (name) {
         case "none": return 0
         case "simple": return 300
         case "fade-fast": return 400
         case "fade-slow": return 1500
-        case "fade": return 600
+        case "fade": return 750
         case "wipe": return 700
         case "wipe-h": return 700
         case "wipe-v": return 700
@@ -70,7 +66,7 @@ PanelWindow {
         case "any": return 800
         case "implode": return 800
         case "ripple": return 900
-        default: return 600
+        default: return 750
         }
     }
 
@@ -99,65 +95,69 @@ PanelWindow {
         }
         if (incoming.loadStatus !== Image.Ready) return
 
-        bg.fx = bg.requestedEffect
-        bg.fxDur = durFor(bg.fx)
-        if (!bg.currentLayer.imageSource || bg.fxDur === 0) {
+        bg.transitionDuration = durFor(bg.requestedEffect)
+        if (!bg.currentLayer.imageSource || bg.transitionDuration === 0) {
             finishWallpaper()
             return
         }
 
-        setupFront()
+        setupFront(incoming, bg.requestedEffect)
         anim.start()
     }
 
     function finishWallpaper() {
         var previous = bg.currentLayer
-        bg.currentLayer = bg.incomingLayer
+        var incoming = bg.incomingLayer
+        incoming.opacity = 1
+        incoming.x = 0
+        incoming.y = 0
+        incoming.scale = 1
+        previous.opacity = 0
+        bg.currentLayer = incoming
         previous.imageSource = ""
-        bg.frontOp = 0
         Qt.callLater(bg.updateWallpaper)
     }
 
-    function setupFront() {
+    function setupFront(incoming, effect) {
         var W = bg.width
         var H = bg.height
         // Defaults: centered crossfade.
-        bg.frontOp = 0
-        bg.frontX = 0
-        bg.frontY = 0
-        bg.frontScale = 1
-        bg.incomingLayer.transformOrigin = Item.Center
-        switch (bg.fx) {
+        incoming.opacity = 0
+        incoming.x = 0
+        incoming.y = 0
+        incoming.scale = 1
+        incoming.transformOrigin = Item.Center
+        switch (effect) {
         case "simple":
         case "fade":
         case "fade-fast":
         case "fade-slow":
             break
         case "slide-left": // new slides in from the left
-            bg.frontX = -W
+            incoming.x = -W
             break
         case "slide-right": // new slides in from the right
-            bg.frontX = W
+            incoming.x = W
             break
         case "slide-up": // hint: "slide from top"
-            bg.frontY = -H
+            incoming.y = -H
             break
         case "slide-down": // hint: "slide from bottom"
-            bg.frontY = H
+            incoming.y = H
             break
         case "wipe-h":
-            bg.frontX = W
+            incoming.x = W
             break
         case "wipe-v":
-            bg.frontY = H
+            incoming.y = H
             break
         case "wipe":
-            bg.frontX = -W * 0.5
-            bg.frontY = -H * 0.5
+            incoming.x = -W * 0.5
+            incoming.y = -H * 0.5
             break
         case "wipe-diag":
-            bg.frontX = W * 0.5
-            bg.frontY = -H * 0.5
+            incoming.x = W * 0.5
+            incoming.y = -H * 0.5
             break
         case "wave":
         case "wave-big":
@@ -165,51 +165,51 @@ PanelWindow {
             // APPROX: sine-wave pixel displacement would need a
             // ShaderEffect; this is a diagonal reveal + fade.
             // Same duration, same direction family.
-            bg.frontX = -W * 0.4
-            bg.frontY = -H * 0.25
+            incoming.x = -W * 0.4
+            incoming.y = -H * 0.25
             break
         case "grow":
-            bg.frontScale = 0.3
+            incoming.scale = 0.3
             break
         case "grow-corner":
-            bg.frontScale = 0.3
-            bg.incomingLayer.transformOrigin = Item.BottomRight
+            incoming.scale = 0.3
+            incoming.transformOrigin = Item.BottomRight
             break
         case "grow-top":
-            bg.frontScale = 0.3
-            bg.incomingLayer.transformOrigin = Item.Top
+            incoming.scale = 0.3
+            incoming.transformOrigin = Item.Top
             break
         case "iris":
         case "center":
-            bg.frontScale = 0.2
+            incoming.scale = 0.2
             break
         case "any":
-            bg.frontScale = 0.2
+            incoming.scale = 0.2
             // Deterministic pseudo-random origin from path length so the
             // "anywhere" preset varies without extra state.
-            var origins = [Item.TopLeft, Item.TopRight, Item.BottomLeft, Item.BottomRight, Item.Center]
-            bg.incomingLayer.transformOrigin = origins[bg.incomingLayer.imageSource.length % origins.length]
+            const origins = [Item.TopLeft, Item.TopRight, Item.BottomLeft, Item.BottomRight, Item.Center]
+            incoming.transformOrigin = origins[incoming.imageSource.length % origins.length]
             break
         case "implode":
         case "outer":
-            bg.frontScale = 1.4
+            incoming.scale = 1.4
             break
         case "ripple":
             // Anchored at bottom-left (matches the picker preset map).
-            bg.frontScale = 1.4
-            bg.incomingLayer.transformOrigin = Item.BottomLeft
+            incoming.scale = 1.4
+            incoming.transformOrigin = Item.BottomLeft
             break
         case "left":
-            bg.frontX = -W
+            incoming.x = -W
             break
         case "right":
-            bg.frontX = W
+            incoming.x = W
             break
         case "top":
-            bg.frontY = -H
+            incoming.y = -H
             break
         case "bottom":
-            bg.frontY = H
+            incoming.y = H
             break
         default:
             break
@@ -227,10 +227,7 @@ PanelWindow {
         width: parent.width
         height: parent.height
         z: current ? 0 : 1
-        opacity: current ? 1 : bg.frontOp
-        x: current ? 0 : bg.frontX
-        y: current ? 0 : bg.frontY
-        scale: current ? 1 : bg.frontScale
+        opacity: 0
 
         onLoadStatusChanged: Qt.callLater(bg.updateWallpaper)
 
@@ -239,6 +236,8 @@ PanelWindow {
             anchors.fill: parent
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
+            sourceSize: bg.wallpaperSize
+            retainWhileLoading: true
             source: wallpaperLayer.animated ? "" : wallpaperLayer.imageSource
         }
 
@@ -255,13 +254,37 @@ PanelWindow {
     WallpaperLayer { id: layerA }
     WallpaperLayer { id: layerB }
 
+    // Animators update the scene graph directly while QML handles picker and theme changes.
     ParallelAnimation {
         id: anim
-        running: false
-        NumberAnimation { target: bg; property: "frontOp"; to: 1; duration: bg.fxDur; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: bg; property: "frontX"; to: 0; duration: bg.fxDur; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: bg; property: "frontY"; to: 0; duration: bg.fxDur; easing.type: Easing.InOutQuad }
-        NumberAnimation { target: bg; property: "frontScale"; to: 1; duration: bg.fxDur; easing.type: Easing.OutQuad }
+        OpacityAnimator {
+            target: bg.incomingLayer
+            from: 0
+            to: 1
+            duration: bg.transitionDuration
+            easing.type: Easing.InOutSine
+        }
+        XAnimator {
+            target: bg.incomingLayer
+            from: bg.incomingLayer.x
+            to: 0
+            duration: bg.transitionDuration
+            easing.type: Easing.InOutSine
+        }
+        YAnimator {
+            target: bg.incomingLayer
+            from: bg.incomingLayer.y
+            to: 0
+            duration: bg.transitionDuration
+            easing.type: Easing.InOutSine
+        }
+        ScaleAnimator {
+            target: bg.incomingLayer
+            from: bg.incomingLayer.scale
+            to: 1
+            duration: bg.transitionDuration
+            easing.type: Easing.InOutSine
+        }
         onFinished: bg.finishWallpaper()
     }
 
