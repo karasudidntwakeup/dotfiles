@@ -84,8 +84,14 @@ Item {
     property bool homeLoaded: false
     property bool homeFailed: false
     property bool pendingHome: false
-    property bool showingRecent: false
-    readonly property bool showingHome: !ytx.showingRecent && !ytx.searching && ytx.activeQuery.length === 0
+    property string section: "home"
+    property string musicError: ""
+    readonly property bool showingFeed: !ytx.searching && ytx.activeQuery.length === 0
+    readonly property bool showingHome: ytx.showingFeed && ytx.section === "home"
+    readonly property bool showingMusic: ytx.showingFeed && ytx.section === "music"
+    readonly property bool showingRecent: ytx.showingFeed && ytx.section === "recent"
+    readonly property bool loading: ytx.searching || (ytx.showingHome && ytx.pendingHome)
+                                   || (ytx.showingMusic && musicProc.running)
     property var thumbSources: ({})
     property var thumbQueue: []
     signal thumbResolved(string videoId, string url)
@@ -134,6 +140,29 @@ Item {
                 ytx.homeFailed = true;
         }
     }
+    Process {
+        id: musicProc
+        command: ["bash", Quickshell.shellDir + "/scripts/ytx-home.sh", "music"]
+        stdout: StdioCollector { id: musicOutput }
+        onExited: (exitCode, exitStatus) => {
+            if (!ytx.showingMusic)
+                return;
+            if (exitStatus === 0 && exitCode === 0) {
+                try {
+                    ytx.videos = ytx.feedVideos(JSON.parse(musicOutput.text).results);
+                    ytx.filter(searchField.text);
+                    return;
+                } catch (error) {
+                    console.log("[ytx] Music results parse error:", error);
+                }
+            }
+            ytx.videos = [];
+            ytx.filter(searchField.text);
+            ytx.musicError = exitStatus === 0 && exitCode === 2 ? "Sign in to YouTube in your browser"
+                           : exitStatus === 0 && exitCode === 3 ? "Music feed unavailable for this account"
+                           : "Couldn’t load Music";
+        }
+    }
     signal requestClose()
     // (alpha helper removed: use rootRef.withAlpha)
     function loadRecent() {
@@ -143,22 +172,24 @@ Item {
     function onRecentData(obj) {
         if (!obj || !obj.entries || !ytx.active || !ytx.showingRecent)
             return ;
-        var arr = [];
-        for (var i = 0; i < obj.entries.length && arr.length < ytx.maxItems; i++) {
-            var e = obj.entries[i];
+        ytx.videos = ytx.feedVideos(obj.entries);
+        ytx.filter(searchField.text);
+    }
+    function feedVideos(entries) {
+        const arr = [];
+        for (let i = 0; i < entries.length && arr.length < ytx.maxItems; i++) {
+            const e = entries[i];
             if (!e || !e.id || !e.url)
                 continue;
             arr.push({
                 "title": e.title || "",
-                "vid": e.id,
                 "url": e.url,
-                "channel": e.channel || ""
+                "channel": e.channel || "",
+                "thumbnail": e.thumbnail || "",
+                "thumbnailVideoId": e.thumbnailVideoId || e.id
             });
         }
-        ytx.videos = arr;
-        if (ytx.active)
-            ytx.filter(searchField.text);
-
+        return arr;
     }
     function isSubsequence(sub, str) {
         var i = 0;
@@ -181,9 +212,10 @@ Item {
                 continue;
             listModel.append({
                 "title": v.title,
-                "vid": v.vid,
                 "url": v.url,
-                "channel": v.channel
+                "channel": v.channel,
+                "thumbnail": v.thumbnail,
+                "thumbnailVideoId": v.thumbnailVideoId
             });
         }
         grid.currentIndex = listModel.count > 0 ? 0 : -1;
@@ -233,7 +265,6 @@ Item {
         if (query.length === 0)
             return ;
         ytx.pendingHome = false;
-        ytx.showingRecent = false;
         ytx.homeFailed = false;
         ytx.activeQuery = query;
         ytx.searchFailed = false;
@@ -255,18 +286,7 @@ Item {
             return ;
         }
         ytx.searchFailed = false;
-        var arr = [];
-        for (var i = 0; i < obj.results.length && arr.length < ytx.maxItems; i++) {
-            var r = obj.results[i];
-            if (!r || !r.id || !r.url)
-                continue;
-            arr.push({
-                "title": r.title || "",
-                "vid": r.id,
-                "url": r.url,
-                "channel": r.channel || ""
-            });
-        }
+        var arr = ytx.feedVideos(obj.results);
         if (arr.length === 0) {
             ytx.searchFailed = true;
             return ;
@@ -275,27 +295,49 @@ Item {
         ytx.filter("");
 
     }
-    function showRecent() {
+    function resetSearch() {
         searchField.text = "";
-        ytx.videos = [];
-        ytx.filter("");
         ytx.activeQuery = "";
         ytx.searching = false;
         ytx.searchFailed = false;
+    }
+    function showRecent() {
+        ytx.section = "recent";
+        ytx.resetSearch();
+        ytx.videos = [];
+        ytx.filter("");
         ytx.homeLoaded = false;
         ytx.homeFailed = false;
         ytx.pendingHome = false;
-        ytx.showingRecent = true;
         ytx.loadRecent();
-        ytx.filter(searchField.text);
+    }
+    function showMusic() {
+        if (!ytx.showingMusic) {
+            ytx.section = "music";
+            ytx.resetSearch();
+            ytx.videos = [];
+            ytx.filter("");
+        }
+        ytx.refreshMusic();
+    }
+    function refreshMusic() {
+        if (musicProc.running)
+            return;
+        ytx.musicError = "";
+        musicProc.running = true;
+    }
+    function clearSearch() {
+        if (ytx.activeQuery.length === 0)
+            ytx.filter("");
+        else if (ytx.section === "music")
+            ytx.showMusic();
+        else
+            ytx.showRecent();
     }
     function ensureHome(force) {
         var switching = !ytx.showingHome;
-        searchField.text = "";
-        ytx.activeQuery = "";
-        ytx.searching = false;
-        ytx.searchFailed = false;
-        ytx.showingRecent = false;
+        ytx.section = "home";
+        ytx.resetSearch();
         if (switching) {
             ytx.videos = [];
             ytx.homeLoaded = false;
@@ -305,10 +347,10 @@ Item {
         ytx.refreshFeed(force);
     }
     function refreshFeed(force) {
+        ytx.pendingHome = true;
         if (homeProc.running)
             return ;
         ytx.homeFailed = false;
-        ytx.pendingHome = true;
         homeProc.command = ["bash", Quickshell.shellDir + "/scripts/ytx-home.sh", "feed", force ? "force" : ""];
         homeProc.running = true;
     }
@@ -320,18 +362,7 @@ Item {
             ytx.homeFailed = true;
             return ;
         }
-        var arr = [];
-        for (var i = 0; i < obj.results.length && arr.length < ytx.maxItems; i++) {
-            var r = obj.results[i];
-            if (!r || !r.id || !r.url)
-                continue;
-            arr.push({
-                "title": r.title || "",
-                "vid": r.id,
-                "url": r.url,
-                "channel": r.channel || ""
-            });
-        }
+        var arr = ytx.feedVideos(obj.results);
         if (arr.length === 0) {
             ytx.homeFailed = true;
             return ;
@@ -352,6 +383,8 @@ Item {
             } else if (ytx.showingHome) {
                 homeFile.reload();
                 ytx.refreshFeed(false);
+            } else if (ytx.showingMusic) {
+                ytx.refreshMusic();
             }
             focusRequest.restart();
         } else {
@@ -531,8 +564,8 @@ Item {
                                 selectByMouse: true
                                 verticalAlignment: Text.AlignVCenter
                                 onTextEdited: {
-                                    if (searchField.text.trim().length === 0 && ytx.activeQuery.length > 0)
-                                        ytx.showRecent();
+                                    if (searchField.text.trim().length === 0)
+                                        ytx.clearSearch();
                                     else
                                         ytx.filter(searchField.text);
                                 }
@@ -607,10 +640,7 @@ Item {
                                     onClicked: {
                                         searchField.text = "";
                                         searchField.forceActiveFocus();
-                                        if (ytx.activeQuery.length > 0)
-                                            ytx.showRecent();
-                                        else
-                                            ytx.filter("");
+                                        ytx.clearSearch();
                                     }
                                 }
                             }
@@ -620,8 +650,13 @@ Item {
                     IconBtn {
                         icon: "refresh"
                         tint: ytx.waFg
-                        enabled: !homeProc.running
-                        onClicked: ytx.ensureHome(true)
+                        enabled: ytx.showingMusic ? !musicProc.running : !homeProc.running
+                        onClicked: {
+                            if (ytx.showingMusic)
+                                ytx.refreshMusic();
+                            else
+                                ytx.ensureHome(true);
+                        }
                     }
                 }
             }
@@ -635,95 +670,99 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 16
                     height: 16
-                    running: ytx.searching || ytx.pendingHome
-                    visible: ytx.searching || ytx.pendingHome
+                    running: ytx.loading
+                    visible: ytx.loading
                 }
                 Text {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: ytx.searching || ytx.pendingHome ? 22 : 2
-                    anchors.right: chipRow.visible ? chipRow.left : parent.right
-                    anchors.rightMargin: chipRow.visible ? 12 : 2
+                    anchors.leftMargin: ytx.loading ? 22 : 2
+                    anchors.right: chipRow.left
+                    anchors.rightMargin: 12
                     elide: Text.ElideRight
-                    text: ytx.searching ? "Searching\u2026" : ytx.pendingHome ? "Loading\u2026" : ytx.searchFailed ? "No results" : ytx.activeQuery.length > 0 ? ytx.videos.length + " results" : ytx.homeFailed ? "Couldn\u2019t load" : ytx.homeLoaded ? ytx.videos.length + " recommended" : ""
+                    text: {
+                        if (ytx.searching)
+                            return "Searching…";
+                        if (ytx.loading)
+                            return "Loading…";
+                        if (ytx.searchFailed)
+                            return "No results";
+                        if (ytx.activeQuery.length > 0)
+                            return ytx.videos.length + " results";
+                        if (ytx.showingMusic)
+                            return ytx.musicError || (ytx.videos.length ? ytx.videos.length + " recommended" : "No music recommendations");
+                        if (ytx.homeFailed)
+                            return "Couldn’t load";
+                        return ytx.homeLoaded ? ytx.videos.length + " recommended" : "";
+                    }
                     font.family: ytx.uiFont
                     font.pixelSize: Math.max(10, ytx.fontSize - 1)
-                    color: ytx.searchFailed || ytx.homeFailed ? rootRef.readableColor(rootRef.error, ytx.header) : ytx.muted
+                    color: ytx.searchFailed || (ytx.showingHome && ytx.homeFailed) || (ytx.showingMusic && ytx.musicError)
+                           ? ytx.rootRef.readableColor(ytx.rootRef.error, ytx.header) : ytx.muted
                 }
                 Row {
                     id: chipRow
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
-                    visible: true
-                    Rectangle {
-                        width: homeChipLabel.implicitWidth + 20
-                        height: 22
-                        radius: 10
-                        color: homeHover.containsMouse ? rootRef.withAlpha(ytx.fg, 0.2) : rootRef.withAlpha(ytx.fg, 0.08)
-                        Row {
-                            id: homeChipLabel
-                            anchors.centerIn: parent
-                            spacing: 5
-                            QIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: Qt.resolvedUrl("../assets/icons/home.svg")
-                                color: ytx.fg
-                                iconSize: Math.max(10, ytx.fontSize - 1)
-                            }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Home"
-                                color: ytx.fg
-                                font.family: ytx.uiFont
-                                font.pixelSize: Math.max(10, ytx.fontSize - 2)
-                            }
-                        }
-                        MouseArea {
-                            id: homeHover
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                ytx.ensureHome(false);
-                                searchField.text = "";
+                    Repeater {
+                        model: [
+                            { section: "home", label: "Home", icon: "home" },
+                            { section: "music", label: "Music", icon: "music" },
+                            { section: "recent", label: "Recent", icon: "history" }
+                        ]
+                        delegate: Rectangle {
+                            id: chip
+                            required property var modelData
+                            readonly property bool selected: ytx.showingFeed && ytx.section === chip.modelData.section
+
+                            function activate() {
+                                switch (chip.modelData.section) {
+                                case "home":
+                                    ytx.ensureHome(false);
+                                    break;
+                                case "music":
+                                    ytx.showMusic();
+                                    break;
+                                case "recent":
+                                    ytx.showRecent();
+                                    break;
+                                }
                                 searchField.forceActiveFocus();
-                                ytx.filter("");
                             }
-                        }
-                    }
-                    Rectangle {
-                        width: recentChipLabel.implicitWidth + 20
-                        height: 22
-                        radius: 10
-                        color: recentHover.containsMouse ? rootRef.withAlpha(ytx.fg, 0.2) : rootRef.withAlpha(ytx.fg, 0.08)
-                        Row {
-                            id: recentChipLabel
-                            anchors.centerIn: parent
-                            spacing: 5
-                            QIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: Qt.resolvedUrl("../assets/icons/history.svg")
-                                color: ytx.fg
-                                iconSize: Math.max(10, ytx.fontSize - 1)
+
+                            width: chipContent.implicitWidth + 20
+                            height: 22
+                            radius: 10
+                            color: ytx.rootRef.withAlpha(ytx.fg, chip.selected ? 0.24 : chipHover.containsMouse ? 0.2 : 0.08)
+                            Accessible.role: Accessible.Button
+                            Accessible.name: chip.modelData.label
+                            Accessible.onPressAction: chip.activate()
+
+                            Row {
+                                id: chipContent
+                                anchors.centerIn: parent
+                                spacing: 5
+                                QIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: Qt.resolvedUrl("../assets/icons/" + chip.modelData.icon + ".svg")
+                                    color: ytx.fg
+                                    iconSize: Math.max(10, ytx.fontSize - 1)
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: chip.modelData.label
+                                    color: ytx.fg
+                                    font.family: ytx.uiFont
+                                    font.pixelSize: Math.max(10, ytx.fontSize - 2)
+                                }
                             }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Recent"
-                                color: ytx.fg
-                                font.family: ytx.uiFont
-                                font.pixelSize: Math.max(10, ytx.fontSize - 2)
-                            }
-                        }
-                        MouseArea {
-                            id: recentHover
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                ytx.showRecent();
-                                searchField.text = "";
-                                searchField.forceActiveFocus();
+                            MouseArea {
+                                id: chipHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: chip.activate()
                             }
                         }
                     }
@@ -769,17 +808,22 @@ Item {
                         id: cell
                         required property int index
                         required property string title
-                        required property string vid
                         required property string channel
+                        required property string thumbnail
+                        required property string thumbnailVideoId
                         readonly property bool isSelected: grid.currentIndex === index
-                        readonly property string remoteThumb: "https://i.ytimg.com/vi/" + vid + "/mqdefault.jpg"
-                        property string thumbnailUrl: ""
-                        onVidChanged: thumbnailUrl = ytx.requestThumb(vid)
-                        Component.onCompleted: thumbnailUrl = ytx.requestThumb(vid)
+                        readonly property string remoteThumb: /^[A-Za-z0-9_-]{11}$/.test(cell.thumbnailVideoId)
+                                                              ? "https://i.ytimg.com/vi/" + cell.thumbnailVideoId + "/mqdefault.jpg" : ""
+                        property bool thumbnailFailed: false
+                        readonly property string requestedThumbnail: !cell.thumbnail || cell.thumbnailFailed
+                                                                     ? ytx.requestThumb(cell.thumbnailVideoId) : ""
+                        property string resolvedThumbnail: ""
+                        onThumbnailVideoIdChanged: resolvedThumbnail = ""
+                        onThumbnailChanged: thumbnailFailed = false
                         Connections {
                             target: ytx
                             function onThumbResolved(videoId, url) {
-                                if (cell.vid === videoId) cell.thumbnailUrl = url
+                                if (cell.thumbnailVideoId === videoId) cell.resolvedThumbnail = url
                             }
                         }
 
@@ -813,7 +857,8 @@ Item {
                                 Image {
                                     id: thumbImg
                                     anchors.fill: parent
-                                    source: cell.thumbnailUrl
+                                    source: cell.thumbnail && !cell.thumbnailFailed ? cell.thumbnail
+                                            : (cell.resolvedThumbnail || cell.requestedThumbnail)
                                     sourceSize: Qt.size(ytx.thumbWidth * 2, ytx.thumbHeight * 2)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
@@ -828,8 +873,12 @@ Item {
                                     Behavior on rotation { Anim { type: Anim.BouncyFast; easing.overshoot: 2.5 } }
                                     transformOrigin: Item.Center
                                     onStatusChanged: {
-                                        if (thumbImg.status === Image.Error && cell.thumbnailUrl.startsWith("file:"))
-                                            cell.thumbnailUrl = cell.remoteThumb
+                                        if (thumbImg.status !== Image.Error)
+                                            return;
+                                        if (cell.thumbnail && !cell.thumbnailFailed)
+                                            cell.thumbnailFailed = true;
+                                        else if (String(thumbImg.source).startsWith("file:"))
+                                            cell.resolvedThumbnail = cell.remoteThumb;
                                     }
                                 }
                                 Rectangle {

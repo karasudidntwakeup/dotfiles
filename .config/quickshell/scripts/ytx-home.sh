@@ -15,6 +15,19 @@ for value in "$MAX_ITEMS" "$PAGE_SIZE" "$FRESH_SECS"; do
 done
 (( MAX_ITEMS > 0 && PAGE_SIZE > 0 )) || exit 1
 
+if [[ -z "$BROWSER" && -r "$YTX_CONFIG" ]]; then
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^CONFIG_BROWSER=\"([^\"]*)\" ]]; then
+            BROWSER="${BASH_REMATCH[1]}"
+            break
+        fi
+    done < "$YTX_CONFIG"
+fi
+
+if [[ "${1:-}" == music ]]; then
+    exec timeout 90 python3 "$(dirname -- "${BASH_SOURCE[0]}")/ytx-music.py" "$BROWSER" "$MAX_ITEMS"
+fi
+
 mkdir -p "$CACHE"
 exec 9> "$CACHE/ytx-home.lock"
 flock -w 95 9 || exit 1
@@ -25,15 +38,6 @@ if [[ "$FORCE" != force && -s "$OUT" ]] && jq -e --argjson fresh "$FRESH_SECS" '
     and (now - .ts >= 0 and now - .ts < $fresh)
 ' "$OUT" >/dev/null 2>&1; then
     exit 0
-fi
-
-if [[ -z "$BROWSER" && -r "$YTX_CONFIG" ]]; then
-    while IFS= read -r line; do
-        if [[ "$line" =~ ^CONFIG_BROWSER=\"([^\"]*)\" ]]; then
-            BROWSER="${BASH_REMATCH[1]}"
-            break
-        fi
-    done < "$YTX_CONFIG"
 fi
 
 args=(--ignore-config --flat-playlist --dump-single-json --no-warnings
