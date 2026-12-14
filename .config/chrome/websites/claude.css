@@ -3,154 +3,154 @@
         /* ---------- Claude Design System (CDS) tokens ---------- */
 
         /* Surfaces */
-        --cds-surface-0: #262335 !important;
-        --cds-surface-1: #1f1c2b !important;
-        --cds-surface-2: #322f47 !important;
-        --cds-surface-3: #383550 !important;
+        --cds-surface-0: #ffffff !important;
+        --cds-surface-1: #f0f0f0 !important;
+        --cds-surface-2: #f3f3f3 !important;
+        --cds-surface-3: #ededed !important;
 
         /* Text */
-        --cds-text-primary: #61e2ff !important;
-        --cds-text-secondary: #dbe3e3 !important;
-        --cds-text-muted: #56537d !important;
-        --cds-text-disabled: #56537d !important;
+        --cds-text-primary: #383838 !important;
+        --cds-text-secondary: #171717 !important;
+        --cds-text-muted: #c7c7c7 !important;
+        --cds-text-disabled: #c7c7c7 !important;
 
         /* Borders */
-        --cds-border: #56537d !important;
-        --cds-border-strong: #56537d !important;
-        --cds-border-stronger: #56537d !important;
+        --cds-border: #c7c7c7 !important;
+        --cds-border-strong: #c7c7c7 !important;
+        --cds-border-stronger: #c7c7c7 !important;
 
         /* Accent (primary) */
-        --cds-bg-accent: #61e2ff !important;
-        --cds-bg-accent-chip: #61e2ff !important;
-        --cds-text-accent: #61e2ff !important;
-        --cds-border-accent: #61e2ff !important;
+        --cds-bg-accent: #0d8ef8 !important;
+        --cds-bg-accent-chip: #3bbde5 !important;
+        --cds-text-accent: #0d8ef8 !important;
+        --cds-border-accent: #0d8ef8 !important;
 
         /* Brand */
-        --cds-clay: #61e2ff !important;
-        --cds-clay-emphasized: #61e2ff !important;
+        --cds-clay: #0d8ef8 !important;
+        --cds-clay-emphasized: #0d8ef8 !important;
 
         /* Neutral buttons / chips */
-        --cds-bg-neutral: #383550 !important;
-        --cds-bg-neutral-hover: #3e3b59 !important;
-        --cds-bg-neutral-chip: #383550 !important;
-        --cds-bg-neutral-chip-hover: #3e3b59 !important;
+        --cds-bg-neutral: #ededed !important;
+        --cds-bg-neutral-hover: #e2e2e2 !important;
+        --cds-bg-neutral-chip: #ededed !important;
+        --cds-bg-neutral-chip-hover: #e2e2e2 !important;
 
         /* Danger */
-        --cds-bg-danger: #40dbfc !important;
-        --cds-bg-danger-chip: #40dbfc !important;
-        --cds-text-danger: #fe4450 !important;
-        --cds-border-danger: #fe4450 !important;
+        --cds-bg-danger: #888888 !important;
+        --cds-bg-danger-chip: #888888 !important;
+        --cds-text-danger: #e03434 !important;
+        --cds-border-danger: #e03434 !important;
 
         /* Legacy mode-adaptive neutrals (used by bg-300/bg-400 levels) */
-        --cds-neutral-30: #2c293e !important;
-        --cds-neutral-50: #322f47 !important;
-        --cds-neutral-600: #56537d !important;
-        --cds-neutral-700: #dbe3e3 !important;
-        --cds-neutral-900: #61e2ff !important;
+        --cds-neutral-30: #f0f0f0 !important;
+        --cds-neutral-50: #f3f3f3 !important;
+        --cds-neutral-600: #c7c7c7 !important;
+        --cds-neutral-700: #171717 !important;
+        --cds-neutral-900: #383838 !important;
 
         /* ---------- Legacy HSL tokens (sidebar, composer) ---------- */
 
         /* Backgrounds */
-        --bg-000: 250 20% 17% !important;
-        --bg-100: 250 20% 17% !important;
-        --bg-200: 248 20% 20% !important;
-        --bg-300: 251 21% 13% !important;
-        --bg-400: 247 20% 23% !important;
-        --bg-500: 246 20% 26% !important;
+        --bg-000: 0 0% 100% !important;
+        --bg-100: 0 0% 100% !important;
+        --bg-200: 0 0% 94% !important;
+        --bg-300: 0 0% 94% !important;
+        --bg-400: 0 0% 95% !important;
+        --bg-500: 0 0% 92% !important;
 
         /* Text */
-        --text-000: 191 100% 69% !important;
-        --text-100: 191 100% 69% !important;
-        --text-200: 180 12% 87% !important;
-        --text-300: 180 12% 87% !important;
-        --text-400: 244 20% 40% !important;
-        --text-500: 244 20% 40% !important;
+        --text-000: 0 0% 21% !important;
+        --text-100: 0 0% 21% !important;
+        --text-200: 0 0% 9% !important;
+        --text-300: 0 0% 9% !important;
+        --text-400: 0 0% 78% !important;
+        --text-500: 0 0% 78% !important;
 
         /* Brand accent */
-        --accent-brand: 191 100% 69% !important;
+        --accent-brand: 207 94% 51% !important;
 
         /* Primary accent scale */
-        --accent-main-000: 251 21% 13% !important;
-        --accent-main-100: 248 20% 20% !important;
-        --accent-main-200: 247 20% 23% !important;
-        --accent-main-300: 246 20% 26% !important;
-        --accent-main-400: 191 100% 69% !important;
-        --accent-main-500: 191 100% 69% !important;
-        --accent-main-600: 191 100% 69% !important;
-        --accent-main-700: 191 100% 69% !important;
-        --accent-main-800: 191 100% 69% !important;
-        --accent-main-900: 191 100% 69% !important;
+        --accent-main-000: 0 0% 94% !important;
+        --accent-main-100: 0 0% 94% !important;
+        --accent-main-200: 0 0% 95% !important;
+        --accent-main-300: 0 0% 92% !important;
+        --accent-main-400: 194 76% 56% !important;
+        --accent-main-500: 194 76% 56% !important;
+        --accent-main-600: 207 94% 51% !important;
+        --accent-main-700: 207 94% 51% !important;
+        --accent-main-800: 0 0% 21% !important;
+        --accent-main-900: 0 0% 21% !important;
 
         /* Secondary accent scale */
-        --accent-secondary-000: 251 21% 13% !important;
-        --accent-secondary-100: 248 20% 20% !important;
-        --accent-secondary-200: 247 20% 23% !important;
-        --accent-secondary-300: 246 20% 26% !important;
-        --accent-secondary-400: 48 100% 50% !important;
-        --accent-secondary-500: 48 100% 50% !important;
-        --accent-secondary-600: 153 81% 69% !important;
-        --accent-secondary-700: 153 81% 69% !important;
-        --accent-secondary-800: 191 100% 69% !important;
-        --accent-secondary-900: 191 100% 69% !important;
+        --accent-secondary-000: 0 0% 94% !important;
+        --accent-secondary-100: 0 0% 94% !important;
+        --accent-secondary-200: 0 0% 95% !important;
+        --accent-secondary-300: 0 0% 92% !important;
+        --accent-secondary-400: 37 85% 47% !important;
+        --accent-secondary-500: 37 85% 47% !important;
+        --accent-secondary-600: 151 57% 34% !important;
+        --accent-secondary-700: 151 57% 34% !important;
+        --accent-secondary-800: 0 0% 21% !important;
+        --accent-secondary-900: 0 0% 21% !important;
 
         /* Pro accent scale */
-        --accent-pro-000: 251 21% 13% !important;
-        --accent-pro-100: 248 20% 20% !important;
-        --accent-pro-200: 247 20% 23% !important;
-        --accent-pro-300: 246 20% 26% !important;
-        --accent-pro-400: 356 98% 63% !important;
-        --accent-pro-500: 356 98% 63% !important;
-        --accent-pro-600: 24 100% 61% !important;
-        --accent-pro-700: 24 100% 61% !important;
-        --accent-pro-800: 191 100% 69% !important;
-        --accent-pro-900: 191 100% 69% !important;
+        --accent-pro-000: 0 0% 94% !important;
+        --accent-pro-100: 0 0% 94% !important;
+        --accent-pro-200: 0 0% 95% !important;
+        --accent-pro-300: 0 0% 92% !important;
+        --accent-pro-400: 323 73% 59% !important;
+        --accent-pro-500: 323 73% 59% !important;
+        --accent-pro-600: 25 84% 49% !important;
+        --accent-pro-700: 25 84% 49% !important;
+        --accent-pro-800: 0 0% 21% !important;
+        --accent-pro-900: 0 0% 21% !important;
 
         /* Borders */
-        --border-100: 244 20% 40% !important;
-        --border-200: 244 20% 40% !important;
-        --border-300: 244 20% 40% !important;
-        --border-400: 244 20% 40% !important;
+        --border-100: 0 0% 78% !important;
+        --border-200: 0 0% 78% !important;
+        --border-300: 0 0% 78% !important;
+        --border-400: 0 0% 78% !important;
 
         /* Text on colored backgrounds */
-        --oncolor-100: 251 21% 13% !important;
-        --oncolor-200: 251 21% 13% !important;
-        --oncolor-300: 251 21% 13% !important;
+        --oncolor-100: 0 0% 21% !important;
+        --oncolor-200: 0 0% 21% !important;
+        --oncolor-300: 0 0% 21% !important;
 
         /* Icons */
-        --pictogram-100: 191 100% 69% !important;
-        --pictogram-200: 180 12% 87% !important;
-        --pictogram-300: 244 20% 40% !important;
-        --pictogram-400: 244 20% 40% !important;
+        --pictogram-100: 0 0% 21% !important;
+        --pictogram-200: 0 0% 9% !important;
+        --pictogram-300: 0 0% 78% !important;
+        --pictogram-400: 0 0% 78% !important;
 
         /* ---------- Legacy hex variables (window chrome / body) ---------- */
-        --claude-accent-clay: #61e2ff !important;
-        --claude-foreground-color: #61e2ff !important;
-        --claude-background-color: #1f1c2b !important;
-        --claude-secondary-color: #dbe3e3 !important;
-        --claude-border: #56537d !important;
-        --claude-border-300: #56537d !important;
-        --claude-border-300-more: #56537d !important;
-        --claude-text-100: #61e2ff !important;
-        --claude-text-200: #dbe3e3 !important;
-        --claude-text-400: #56537d !important;
-        --claude-text-500: #56537d !important;
-        --claude-description-text: #dbe3e3 !important;
+        --claude-accent-clay: #0d8ef8 !important;
+        --claude-foreground-color: #383838 !important;
+        --claude-background-color: #f0f0f0 !important;
+        --claude-secondary-color: #171717 !important;
+        --claude-border: #c7c7c7 !important;
+        --claude-border-300: #c7c7c7 !important;
+        --claude-border-300-more: #c7c7c7 !important;
+        --claude-text-100: #383838 !important;
+        --claude-text-200: #171717 !important;
+        --claude-text-400: #c7c7c7 !important;
+        --claude-text-500: #c7c7c7 !important;
+        --claude-description-text: #171717 !important;
 
         /* ---------- More colors: success / warning / info / code ---------- */
-        --cds-bg-success: #72f1b8 !important;
-        --cds-bg-success-chip: #ffcc00 !important;
-        --cds-text-success: #72f1b8 !important;
-        --cds-text-success-chip: #1f1c2b !important;
-        --cds-bg-warning: #ff8b39 !important;
-        --cds-text-warning: #ff8b39 !important;
-        --cds-bg-info: #61e2ff !important;
-        --cds-text-info: #61e2ff !important;
-        --cds-bg-code: #3e3b59 !important;
-        --cds-text-code: #ff8b39 !important;
-        --cds-selection-bg: #ffcc00 !important;
-        --cds-selection-fg: #1f1c2b !important;
-        --accent-success-400: 153 81 69 !important;
-        --accent-warning-400: 24 100 61 !important;
-        --accent-danger-400: 356 98 63 !important;
+        --cds-bg-success: #268c5c !important;
+        --cds-bg-success-chip: #df9311 !important;
+        --cds-text-success: #268c5c !important;
+        --cds-text-success-chip: #f0f0f0 !important;
+        --cds-bg-warning: #e86c13 !important;
+        --cds-text-warning: #e86c13 !important;
+        --cds-bg-info: #3bbde5 !important;
+        --cds-text-info: #0d8ef8 !important;
+        --cds-bg-code: #e2e2e2 !important;
+        --cds-text-code: #e86c13 !important;
+        --cds-selection-bg: #df9311 !important;
+        --cds-selection-fg: #f0f0f0 !important;
+        --accent-success-400: 151 57 34 !important;
+        --accent-warning-400: 25 84 49 !important;
+        --accent-danger-400: 0 73 54 !important;
     }
 }
